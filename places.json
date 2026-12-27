@@ -26,5 +26,12 @@
     "x": -49,
     "z": -1447,
     "description": "Mayor(s): CopCar911, SuperbabyJason"
+  },
+  {
+    "name": "BoofVille",
+    "type": "City",
+    "x": -1019,
+    "z": -396,
+    "description": "Mayor(s):"
   }
 ]
