@@ -64,12 +64,13 @@ body{background:#203941}form,#info{position:absolute;z-index:2;left:12px;backgro
 <div id="info" role="status">Select a block to drop a pin</div>
 <script>
 const view=unmined.olMap.getView(),info=document.getElementById('info'),q=document.getElementById('q')
+function inBounds(x,z,c=UnminedMapProperties){return x>=c.minRegionX*512&&x<(c.maxRegionX+1)*512&&z>=c.minRegionZ*512&&z<(c.maxRegionZ+1)*512}
 function overview(){view.setZoom(innerWidth<650?3:4);unmined.center([720,200])}
 if(!unmined.redDotMarker.getCoordinates())overview()
 document.getElementById('home').onclick=overview
 document.getElementById('grid').onclick=()=>unmined.toggleGrid()
 function pin(c){unmined.placeRedDotMarker(c);info.textContent='X '+c[0]+'   ·   Z '+c[1];q.value=c.join(', ')}
-document.getElementById('find').onsubmit=e=>{e.preventDefault();let c=q.value.trim().split(/[, ]+/).map(Number);if(c.length!==2||!c.every(n=>Number.isInteger(n)&&n>=-5120&&n<5120)){info.textContent='Enter X, Z from −5120 to 5119';return}view.setZoom(6);unmined.center(c);pin(c)}
+document.getElementById('find').onsubmit=e=>{e.preventDefault();let c=q.value.trim().split(/[, ]+/).map(Number);if(c.length!==2||!c.every(Number.isInteger)||!inBounds(...c)){info.textContent='Enter X, Z inside the map';return}view.setZoom(6);unmined.center(c);pin(c)}
 unmined.olMap.on('singleclick',e=>pin(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor)))
 </script><style>
 #places{color:#9aefd1}dialog{border:0;border-radius:16px;color:#143139;background:#f8fbfa;padding:20px;width:min(370px,82vw);box-shadow:0 12px 60px #10283055;font:15px/1.45 system-ui}dialog::backdrop{background:#08233155}dialog h2{margin:0 30px 12px 0;font-size:21px}dialog p{white-space:pre-wrap;overflow-wrap:anywhere}dialog button,dialog a{margin:3px 2px}dialog input,dialog select,dialog textarea{box-sizing:border-box;width:100%;font:inherit;padding:9px;border-radius:7px;border:1px solid #b8ceca;margin:4px 0 10px;cursor:text}dialog button.active,.publish{background:#96e8c6;color:#103633}.spot{display:flex;gap:6px;align-items:center;box-shadow:0 2px 8px #0006;border:2px solid white;border-radius:20px;padding:5px 10px;font:bold 13px system-ui;white-space:nowrap}.spot b{color:#98f0d0}.spot.land b{color:#ffc768}.spot:hover{background:#102830}.row{display:block;width:100%;text-align:left;overflow-wrap:anywhere}#closeBox{float:right;background:transparent;color:#102830;padding:2px 8px;font-size:20px}#entries{max-height:40vh;overflow:auto}#find{max-width:min(570px,calc(100% - 44px))}
@@ -106,7 +107,7 @@ function directory(){
 open(editing?'Manage places':'Explore LuckyView')
 if(!ready){line('Unable to load places. Refresh to retry.');return}
 if(editing){
-btn('＋ Add place',()=>edit());btn('Publish changes',publish,body,'publish')
+btn('＋ Add place',()=>edit());btn('Update map',updateMap);btn('Publish changes',publish,body,'publish')
 line('Click the map first to fill in coordinates. Changes stay in this tab until you publish through GitHub.')
 }
 for(let type of ['All','City','Landmark'])btn(type==='City'?'Cities':type==='Landmark'?'Landmarks':type,()=>{filter=type;render();directory()},body,type===filter?'active':'')
@@ -126,7 +127,7 @@ let n=field('Name','input',i?.name),t=field('Type','select',i?.type||'City'),x=f
 n.maxLength=50;desc.rows=4
 function done(){dirty=true;filter='All';render();directory()}
 btn('Save draft',()=>{
-if(!n.value.trim()||![x,z].every(e=>e.value.trim()&&Number.isInteger(+e.value)&&+e.value>=-5120&&+e.value<5120))return alert('Enter a name and whole coordinates between −5120 and 5119.')
+if(!n.value.trim()||![x,z].every(e=>e.value.trim()&&Number.isInteger(+e.value) )||!inBounds(+x.value,+z.value))return alert('Enter a name and whole coordinates inside the map.')
 let data={name:n.value.trim(),type:t.value,x:+x.value,z:+z.value,description:desc.value.trim()}
 if(i)Object.assign(i,data);else list.push(data);done()
 },body,'publish')
@@ -141,6 +142,88 @@ if(!r.ok)throw Error(String(r.status))
 const file=await r.json()
 return {sha:file.sha,items:JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(file.content),c=>c.charCodeAt(0))))}
 }
+async function pack(files,progress){
+const entries=new Map(Array.from(files,f=>[f.webkitRelativePath.split('/').slice(1).join('/'),f]))
+const props=await entries.get('unmined.map.properties.js')?.text(),raw=await entries.get('unmined.map.regions.js')?.text()
+if(!props||!raw)throw Error('Choose the export folder that contains index.html and tiles.')
+const config={}
+for(let key of ['minZoom','maxZoom','minRegionX','maxRegionX','minRegionZ','maxRegionZ']){
+let n=Number(props.match(new RegExp(key+'\\s*:\\s*(-?\\d+)'))?.[1])
+if(!Number.isInteger(n))throw Error('Missing export setting '+key)
+config[key]=n
+}
+const fmt=props.match(/imageFormat\s*:\s*["'](webp|png|jpg|jpeg)["']/)?.[1]
+if(!fmt)throw Error('Use a WebP, PNG or JPEG web export.')
+config.imageFormat=fmt
+const groups=Array.from(raw.matchAll(/\{\s*x:\s*(-?\d+),\s*z:\s*(-?\d+),\s*m:\s*new Uint32Array\(\[([\d,\s]+)\]\)\s*\}/g),m=>({x:+m[1],z:+m[2],m:m[3].trim().replace(/,$/,'').split(',').map(Number)}))
+if(!groups.length||groups.length!==raw.split('Uint32Array').length-1||groups.some(g=>g.m.length<32))throw Error('Unsupported region data. Use a full uNmINeD web export.')
+const {minZoom:a,maxZoom:b,minRegionX:x,maxRegionX:X,minRegionZ:z,maxRegionZ:Z}=config
+if(a>b||a< -16||b>6||X<x||Z<z||(X-x+1)*(Z-z+1)*4**(b+1)>150000)throw Error('Unsupported zoom or export size.')
+const region=new RegionMap(groups,256,x*512,z*512,(X-x+1)*512,(Z-z+1)*512)
+let paths=[],size=0
+for(let j=a;j<=b;j++){
+const k=2**(j+1)
+for(let u=Math.floor(x*k);u<Math.ceil((X+1)*k);u++)for(let v=Math.floor(z*k);v<Math.ceil((Z+1)*k);v++){
+if(!region.hasTile(u,v,j))continue
+let path='tiles/zoom.'+j+'/'+Math.floor(u/10)+'/'+Math.floor(v/10)+'/tile.'+u+'.'+v+'.'+fmt
+let f=entries.get(path)
+if(!f?.size)throw Error('Incomplete export. Missing '+path)
+paths.push(path);size+=f.size
+}}
+if(!paths.length||size>32000000)throw Error('Choose a complete export with up to 32 MB of tiles.')
+const data={}
+for(let i=0;i<paths.length;i+=24){
+await Promise.all(paths.slice(i,i+24).map(async path=>{
+let bytes=new Uint8Array(await entries.get(path).arrayBuffer())
+let str=''
+for(let j=0;j<bytes.length;j+=16384)str+=String.fromCharCode(...bytes.subarray(j,j+16384))
+data[path]='data:image/'+(fmt==='jpg'?'jpeg':fmt)+';base64,'+btoa(str)
+}))
+progress(Math.min(i+24,paths.length),paths.length)
+}
+return {config,count:paths.length,code:'const tiles='+JSON.stringify(data)+';\nObject.assign(UnminedMapProperties,'+JSON.stringify(config)+');\nUnminedRegions='+JSON.stringify(groups)+';'}
+}
+function updateMap(){
+open('Update map')
+if(dirty||sending){line('Publish marker drafts and finish pending updates first.');return}
+if(window.top!==window.self||location.origin!=='https://nonchalantbenny.github.io'){line('Open the standalone LuckyView editor to update the map.');return}
+line('Choose the full uNmINeD web export folder with index.html and tiles. Use the same world and coordinates. Only map artwork and region data will change.')
+let input=line('','input');input.type='file';input.webkitdirectory=true;input.multiple=true
+const status=line('');status.setAttribute('role','status')
+input.onchange=async()=>{
+if(!input.files.length)return
+input.disabled=true
+try{
+const bundle=await pack(input.files,(i,n)=>status.textContent='Reading tiles '+i+' / '+n)
+if(!input.isConnected)return
+const c=bundle.config
+let outside=list.filter(i=>!inBounds(i.x,i.z,c))
+line(bundle.count+' tiles · '+list.length+' markers kept. The map will be public.')
+if(outside.length)line('Outside the new map bounds: '+outside.map(i=>i.name).join(', ')+'. These markers will remain saved.')
+let field
+if(!credential){field=line('','input');field.type='password';field.autocomplete='off';field.placeholder='Map editor GitHub token';field.setAttribute('aria-label','Map editor GitHub token')}
+status.textContent='Ready to replace the base map.'
+const send=btn('Publish map update',async()=>{
+if(sending)return
+if(field){if(!field.value.trim().startsWith('github_pat_')){status.textContent='Enter your fine-grained GitHub token.';return}credential=field.value.trim();field.value=''}
+sending=true;send.disabled=true;status.textContent='Uploading map to GitHub…'
+try{
+const url=endpoint.replace('places.json','tiles.js'),headers={Authorization:'Bearer '+credential,'Content-Type':'application/json'}
+let res=await fetch(url+'?ref=main',{headers,cache:'no-store',redirect:'error'})
+if(!res.ok)throw Error('GitHub returned '+res.status)
+let meta=await res.json()
+if(!meta.sha)throw Error('Could not verify the current map')
+res=await fetch(url,{method:'PUT',headers,redirect:'error',body:JSON.stringify({branch:'main',sha:meta.sha,message:'Refresh LuckyView base map from uNmINeD',content:btoa(bundle.code)})})
+if(!res.ok)throw Error('GitHub returned '+res.status)
+open('Map saved');line('Marker data was untouched. Refresh the map after GitHub Pages finishes deploying in a minute or two.')
+btn('Done',()=>panel.close());btn('Disconnect',()=>{credential='';panel.close()})
+}catch(e){credential='';open('Check map update');line(e.message+'. Check the latest commit and your token before retrying. Marker data was untouched.')}
+finally{sending=false}
+},body,'publish')
+}catch(e){status.textContent=e.message;input.disabled=false;input.value=''}
+}
+}
+
 function publish(){
 open('Publish places')
 if(sending){line('Saving to GitHub…');return}
