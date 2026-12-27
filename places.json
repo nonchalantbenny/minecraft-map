@@ -33,5 +33,12 @@
     "x": -1019,
     "z": -396,
     "description": "Mayor(s):"
+  },
+  {
+    "name": "LuckyView",
+    "type": "City",
+    "x": 94,
+    "z": -176,
+    "description": "Owner(s): SuperBabyJason"
   }
 ]
