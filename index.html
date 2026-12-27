@@ -83,12 +83,73 @@ body{background:#203941}form,#info{position:absolute;z-index:2;left:12px;backgro
 <script>
 const view=unmined.olMap.getView(),info=document.getElementById('info'),q=document.getElementById('q')
 function inBounds(x,z,c=UnminedMapProperties){return x>=c.minRegionX*512&&x<(c.maxRegionX+1)*512&&z>=c.minRegionZ*512&&z<(c.maxRegionZ+1)*512}
-function overview(){view.setZoom(innerWidth<650?3:4);unmined.center([720,200])}
+</script>
+<style>
+html,body{overflow:hidden}body{height:100dvh}
+#find{max-width:calc(100% - 96px);padding:7px;gap:6px;box-shadow:0 3px 14px #001b2533}
+#find button,#q,#expand{min-height:40px;box-sizing:border-box}
+#expand{position:absolute;right:12px;top:12px;z-index:3;background:#102830f5;width:48px;height:48px;font-size:26px;border-radius:12px;box-shadow:0 3px 12px #001b2544;display:grid;place-items:center;padding:0}
+#expand svg{width:23px;height:23px}
+#toggle{display:none}
+.ol-mouse-position{top:74px!important;right:12px!important}
+#stamp{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font:500 12px system-ui;background:#102830ec;color:white;border-radius:18px;white-space:nowrap;padding:6px 12px;pointer-events:none;z-index:1}
+#info{bottom:48px;pointer-events:none;font-size:13px;max-width:calc(100% - 110px)}
+.ol-zoom{bottom:42px;right:12px}.ol-zoom button{width:42px;height:42px}
+#find button:hover,#expand:hover{background:#39736c;color:white}
+#find strong{white-space:nowrap}
+.spot{min-height:30px}
+@media(max-width:780px),(max-height:480px){
+#toggle{display:block;order:-2}#places{order:-1}
+#find{left:8px;top:8px;padding:5px;max-width:calc(100% - 84px);border-radius:12px}
+#find:not(.opened)>:not(#toggle):not(#places){display:none}
+#find.opened{width:245px}#find strong{display:none}
+#q{font-size:16px;width:calc(100% - 55px)}
+#expand{top:8px;right:8px;height:50px}
+#find button{min-height:40px;font-size:15px}
+.ol-scale-bar,.ol-mouse-position{display:none!important}
+#info{bottom:46px;left:8px;padding:7px;font-size:12px}
+.ol-zoom{right:8px;bottom:42px}
+dialog{box-sizing:border-box;width:min(94vw,400px);max-height:90dvh;overflow:auto}
+}
+.compactPin{padding:0;width:26px;height:26px;min-height:26px;justify-content:center;font-size:0}
+.compactPin b{font-size:14px}
+</style>
+<button id="expand" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button>
+<div id="stamp"></div>
+<script>
+const controls=document.getElementById('find'),toggle=document.createElement('button'),expand=document.getElementById('expand')
+toggle.id='toggle';toggle.type='button';toggle.textContent='☰ Tools';toggle.setAttribute('aria-expanded','false');controls.append(toggle)
+function toolsOpen(on){controls.classList.toggle('opened',on);toggle.setAttribute('aria-expanded',String(on));toggle.textContent=on?'× Close':'☰ Tools'}
+toggle.onclick=()=>toolsOpen(!controls.classList.contains('opened'))
+controls.addEventListener('submit',()=>{q.blur();toolsOpen(false)})
+controls.addEventListener('click',e=>{if(['home','places'].includes(e.target.id))toolsOpen(false)})
+expand.onclick=async()=>{
+if(document.fullscreenElement){await document.exitFullscreen();return}
+if(document.fullscreenEnabled){try{await document.documentElement.requestFullscreen();return}catch{}}
+if(window.top!==window.self)window.open(location.href,'_blank','noopener')
+else info.textContent='Use your browser menu for full screen'
+}
+document.addEventListener('fullscreenchange',()=>{expand.title=document.fullscreenElement?'Exit full screen':'Full screen';expand.setAttribute('aria-label',expand.title)})
+if(!document.fullscreenEnabled&&window.top!==window.self){expand.title='Open full map in new tab';expand.setAttribute('aria-label',expand.title)}
+document.getElementById('stamp').textContent='LuckyView · '+(UnminedMapProperties.mapDate||'Dec 27, 2026')
+let autoFit=!unmined.redDotMarker.getCoordinates()
+function overview(){
+autoFit=true
+const m=unmined.olMap,w=innerWidth,h=innerHeight,small=w<780
+m.updateSize()
+let bounds=ol.extent.boundingExtent([[-1060,-1510],[1460,80]].map(c=>ol.proj.transform(c,unmined.dataProjection,unmined.viewProjection)))
+view.fit(bounds,{size:m.getSize(),padding:[Math.min(h*.26,small?95:116),Math.min(w*.16,small?30:85),Math.min(h*.22,76),Math.min(w*.16,small?30:85)],maxZoom:view.getMaxZoom()})
+}
+for(let evt of ['pointerdown','wheel','keydown'])document.getElementById('map').addEventListener(evt,()=>autoFit=false,{passive:true})
+window.addEventListener('resize',()=>{if(autoFit)overview()})
+</script>
+
+<script>
 if(!unmined.redDotMarker.getCoordinates())overview()
 document.getElementById('home').onclick=overview
 document.getElementById('grid').onclick=()=>unmined.toggleGrid()
 function pin(c){unmined.placeRedDotMarker(c);info.textContent='X '+c[0]+'   ·   Z '+c[1];q.value=c.join(', ')}
-document.getElementById('find').onsubmit=e=>{e.preventDefault();let c=q.value.trim().split(/[, ]+/).map(Number);if(c.length!==2||!c.every(Number.isInteger)||!inBounds(...c)){info.textContent='Enter X, Z inside the map';return}view.setZoom(6);unmined.center(c);pin(c)}
+document.getElementById('find').onsubmit=e=>{e.preventDefault();let c=q.value.trim().split(/[, ]+/).map(Number);if(c.length!==2||!c.every(Number.isInteger)||!inBounds(...c)){info.textContent='Enter X, Z inside the map';return}autoFit=false;view.setZoom(view.getMaxZoom());unmined.center(c);pin(c)}
 unmined.olMap.on('singleclick',e=>pin(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor)))
 </script><style>
 #places{color:#9aefd1}dialog{border:0;border-radius:16px;color:#143139;background:#f8fbfa;padding:20px;width:min(370px,82vw);box-shadow:0 12px 60px #10283055;font:15px/1.45 system-ui}dialog::backdrop{background:#08233155}dialog h2{margin:0 30px 12px 0;font-size:21px}dialog p{white-space:pre-wrap;overflow-wrap:anywhere}dialog button,dialog a{margin:3px 2px}dialog input,dialog select,dialog textarea{box-sizing:border-box;width:100%;font:inherit;padding:9px;border-radius:7px;border:1px solid #b8ceca;margin:4px 0 10px;cursor:text}dialog button.active,.publish{background:#96e8c6;color:#103633}.spot{display:flex;gap:6px;align-items:center;box-shadow:0 2px 8px #0006;border:2px solid white;border-radius:20px;padding:5px 10px;font:bold 13px system-ui;white-space:nowrap}.spot b{color:#98f0d0}.spot.land b{color:#ffc768}.spot:hover{background:#102830}.row{display:block;width:100%;text-align:left;overflow-wrap:anywhere}#closeBox{float:right;background:transparent;color:#102830;padding:2px 8px;font-size:20px}#entries{max-height:40vh;overflow:auto}#find{max-width:min(570px,calc(100% - 44px))}
@@ -103,21 +164,33 @@ const line=(t,tag='p')=>{let el=document.createElement(tag);el.textContent=t;bod
 function open(title){body.replaceChildren();line(title,'h2');if(!panel.open)panel.showModal()}
 $('closeBox').onclick=()=>panel.close()
 const menu=btn(editing?'Manage':'Places',directory,$('find'));menu.id='places'
+function adapt(){
+let seen=[]
+for(let o of layers){
+let el=o.getElement(),p=map.getPixelFromCoordinate(o.getPosition())
+if(!p)continue
+let [x,y]=p
+let hide=x<65||x>innerWidth-65||seen.some(([a,b])=>Math.abs(a-x)<130&&Math.abs(b-y)<32)
+el.classList.toggle('compactPin',hide)
+if(!hide)seen.push(p)
+}
+}
+map.on('moveend',adapt);map.on('change:size',()=>requestAnimationFrame(adapt))
 function render(){
 layers.forEach(o=>map.removeOverlay(o));layers=[]
 for(let item of list){
 if(filter!=='All'&&item.type!==filter)continue
 let el=document.createElement('button');el.className='spot'+(item.type==='City'?'':' land')
 let symbol=document.createElement('b');symbol.textContent=item.type==='City'?'◆':'★';el.append(symbol,item.name)
-el.onclick=()=>detail(item)
+el.title=item.name;el.setAttribute("aria-label",item.name);el.onclick=()=>detail(item)
 let o=new ol.Overlay({element:el,positioning:'bottom-center',position:ol.proj.transform([item.x,item.z],unmined.dataProjection,unmined.viewProjection),stopEvent:true})
 map.addOverlay(o);layers.push(o)
 }
-menu.textContent=(editing?'Manage':'Places')+(dirty?' •':'')+(filter==='All'?'':' · '+filter)
+requestAnimationFrame(adapt);menu.textContent=(editing?'Manage':'Places')+(dirty?' •':'')+(filter==='All'?'':' · '+filter)
 }
 function detail(i){
 open(i.name);line(i.type+'   ·   X '+i.x+'   Z '+i.z);line(i.description)
-btn('View on map',()=>{panel.close();view.setZoom(6);unmined.center([i.x,i.z])})
+btn('View on map',()=>{panel.close();autoFit=false;view.setZoom(view.getMaxZoom());unmined.center([i.x,i.z])})
 btn('All places',directory)
 if(editing)btn('Edit',()=>edit(i))
 }
@@ -172,7 +245,7 @@ config[key]=n
 }
 const fmt=props.match(/imageFormat\s*:\s*["'](webp|png|jpg|jpeg)["']/)?.[1]
 if(!fmt)throw Error('Use a WebP, PNG or JPEG web export.')
-config.imageFormat=fmt
+config.imageFormat=fmt;config.mapDate=new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})
 const groups=Array.from(raw.matchAll(/\{\s*x:\s*(-?\d+),\s*z:\s*(-?\d+),\s*m:\s*new Uint32Array\(\[([\d,\s]+)\]\)\s*\}/g),m=>({x:+m[1],z:+m[2],m:m[3].trim().replace(/,$/,'').split(',').map(Number)}))
 if(!groups.length||groups.length!==raw.split('Uint32Array').length-1||groups.some(g=>g.m.length<32))throw Error('Unsupported region data. Use a full uNmINeD web export.')
 const {minZoom:a,maxZoom:b,minRegionX:x,maxRegionX:X,minRegionZ:z,maxRegionZ:Z}=config
