@@ -19,5 +19,12 @@
     "x": 957,
     "z": -206,
     "description": "Mayor:"
+  },
+  {
+    "name": "KorePort",
+    "type": "City",
+    "x": -49,
+    "z": -1447,
+    "description": "Mayor(s): CopCar911, SuperbabyJason"
   }
 ]
