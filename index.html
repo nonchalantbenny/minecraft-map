@@ -71,6 +71,78 @@ document.getElementById('grid').onclick=()=>unmined.toggleGrid()
 function pin(c){unmined.placeRedDotMarker(c);info.textContent='X '+c[0]+'   ·   Z '+c[1];q.value=c.join(', ')}
 document.getElementById('find').onsubmit=e=>{e.preventDefault();let c=q.value.trim().split(/[, ]+/).map(Number);if(c.length!==2||!c.every(n=>Number.isInteger(n)&&n>=-5120&&n<5120)){info.textContent='Enter X, Z from −5120 to 5119';return}view.setZoom(6);unmined.center(c);pin(c)}
 unmined.olMap.on('singleclick',e=>pin(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor)))
-</script></body>
+</script><style>
+#places{color:#9aefd1}dialog{border:0;border-radius:16px;color:#143139;background:#f8fbfa;padding:20px;width:min(370px,82vw);box-shadow:0 12px 60px #10283055;font:15px/1.45 system-ui}dialog::backdrop{background:#08233155}dialog h2{margin:0 30px 12px 0;font-size:21px}dialog p{white-space:pre-wrap;overflow-wrap:anywhere}dialog button,dialog a{margin:3px 2px}dialog input,dialog select,dialog textarea{box-sizing:border-box;width:100%;font:inherit;padding:9px;border-radius:7px;border:1px solid #b8ceca;margin:4px 0 10px;cursor:text}dialog button.active,.publish{background:#96e8c6;color:#103633}.spot{display:flex;gap:6px;align-items:center;box-shadow:0 2px 8px #0006;border:2px solid white;border-radius:20px;padding:5px 10px;font:bold 13px system-ui;white-space:nowrap}.spot b{color:#98f0d0}.spot.land b{color:#ffc768}.spot:hover{background:#102830}.row{display:block;width:100%;text-align:left;overflow-wrap:anywhere}#closeBox{float:right;background:transparent;color:#102830;padding:2px 8px;font-size:20px}#entries{max-height:40vh;overflow:auto}#find{max-width:min(570px,calc(100% - 44px))}
+</style>
+<dialog id="panel"><button id="closeBox" aria-label="Close">×</button><div id="panelBody"></div></dialog>
+<script>
+(()=>{
+const $=s=>document.getElementById(s),panel=$('panel'),body=$('panelBody'),editing=new URLSearchParams(location.search).has('edit'),map=unmined.olMap
+let list=[],layers=[],filter='All',dirty=false,ready=false
+const btn=(text,run,parent=body,cls='')=>{let b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=run;b.className=cls;parent.append(b);return b}
+const line=(t,tag='p')=>{let el=document.createElement(tag);el.textContent=t;body.append(el);return el}
+function open(title){body.replaceChildren();line(title,'h2');if(!panel.open)panel.showModal()}
+$('closeBox').onclick=()=>panel.close()
+const menu=btn(editing?'Manage':'Places',directory,$('find'));menu.id='places'
+function render(){
+layers.forEach(o=>map.removeOverlay(o));layers=[]
+for(let item of list){
+if(filter!=='All'&&item.type!==filter)continue
+let el=document.createElement('button');el.className='spot'+(item.type==='City'?'':' land')
+let symbol=document.createElement('b');symbol.textContent=item.type==='City'?'◆':'★';el.append(symbol,item.name)
+el.onclick=()=>detail(item)
+let o=new ol.Overlay({element:el,positioning:'bottom-center',position:ol.proj.transform([item.x,item.z],unmined.dataProjection,unmined.viewProjection),stopEvent:true})
+map.addOverlay(o);layers.push(o)
+}
+menu.textContent=(editing?'Manage':'Places')+(dirty?' •':'')+(filter==='All'?'':' · '+filter)
+}
+function detail(i){
+open(i.name);line(i.type+'   ·   X '+i.x+'   Z '+i.z);line(i.description)
+btn('View on map',()=>{panel.close();view.setZoom(6);unmined.center([i.x,i.z])})
+btn('All places',directory)
+if(editing)btn('Edit',()=>edit(i))
+}
+function directory(){
+open(editing?'Manage places':'Explore LuckyView')
+if(!ready){line('Unable to load places. Refresh to retry.');return}
+if(editing){
+btn('＋ Add place',()=>edit());btn('Publish changes',publish,body,'publish')
+line('Click the map first to fill in coordinates. Changes stay in this tab until you publish through GitHub.')
+}
+for(let type of ['All','City','Landmark'])btn(type==='City'?'Cities':type==='Landmark'?'Landmarks':type,()=>{filter=type;render();directory()},body,type===filter?'active':'')
+let search=line('','input');search.placeholder='Search places'
+let entries=line('','div');entries.id='entries'
+search.oninput=()=>{
+entries.replaceChildren()
+for(let i of list.filter(i=>(filter==='All'||i.type===filter)&&i.name.toLowerCase().includes(search.value.toLowerCase())))btn((i.type==='City'?'◆ ':'★ ')+i.name+' · '+i.x+', '+i.z,()=>detail(i),entries,'row')
+if(!entries.children.length)entries.textContent=list.length?'No matches':'No places published yet.'
+};search.oninput()
+}
+function edit(i){
+open(i?'Edit place':'New place')
+let coords=q.value.trim().split(/[, ]+/)
+function field(label,tag,val){let l=line(label,'label'),el=document.createElement(tag);l.append(el);if(tag==='select')for(let t of ['City','Landmark'])el.add(new Option(t,t));el.value=val??'';return el}
+let n=field('Name','input',i?.name),t=field('Type','select',i?.type||'City'),x=field('Minecraft X','input',i?.x??coords[0]),z=field('Minecraft Z','input',i?.z??coords[1]),desc=field('Information','textarea',i?.description)
+n.maxLength=50;desc.rows=4
+function done(){dirty=true;filter='All';render();directory()}
+btn('Save draft',()=>{
+if(!n.value.trim()||![x,z].every(e=>e.value.trim()&&Number.isInteger(+e.value)&&+e.value>=-5120&&+e.value<5120))return alert('Enter a name and whole coordinates between −5120 and 5119.')
+let data={name:n.value.trim(),type:t.value,x:+x.value,z:+z.value,description:desc.value.trim()}
+if(i)Object.assign(i,data);else list.push(data);done()
+},body,'publish')
+if(i)btn('Delete',()=>{if(confirm('Delete this place from the draft?')){list.splice(list.indexOf(i),1);done()}})
+btn('Cancel',directory)
+}
+function publish(){
+open('Publish places')
+line('This replaces the public list with all '+list.length+' places in this draft. Copy the list, open GitHub, select all text in the file editor, paste, then commit to main. Refresh after GitHub Pages updates.')
+let data=line('','textarea');data.value=JSON.stringify(list,null,2);data.readOnly=true
+let copy=btn('Copy list',async()=>{try{await navigator.clipboard.writeText(data.value);copy.textContent='Copied'}catch{data.select();copy.textContent='Press Ctrl+C'}})
+let link=line('Open GitHub editor','a');link.href='https://github.com/nonchalantbenny/minecraft-map/edit/main/places.json';link.target='_blank';link.rel='noopener'
+}
+fetch('places.json',{cache:'no-store'}).then(r=>r.json()).then(items=>{if(!Array.isArray(items))throw Error();list=items;ready=true;render()}).catch(()=>menu.textContent='Places unavailable')
+})()
+</script>
+</body>
 
 </html>
