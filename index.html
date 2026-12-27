@@ -34,7 +34,7 @@
         
     <script src="tiles.js"></script>
 
-</head>
+<style>dialog{background:#171a1e!important;color:#f6f5ef!important;border:1px solid #41454a!important}dialog h2,dialog a{color:#ffd35b}dialog .publish{background:#ffd35b;color:#191815}dialog button{background:#313943}dialog #closeBox{color:white}dialog .row{padding:13px;margin:8px 0}dialog small{display:block;margin-top:12px;line-height:1.55;color:#c1c6ce}dialog input,dialog textarea,dialog select{color:#15171b;background:white}dialog input[type=file]{color:black}dialog::backdrop{background:#101419a3}</style></head>
 
 <body>
     <div id="map"></div>
@@ -157,13 +157,119 @@ unmined.olMap.on('singleclick',e=>pin(ol.proj.transform(e.coordinate,unmined.vie
 <dialog id="panel"><button id="closeBox" aria-label="Close">×</button><div id="panelBody"></div></dialog>
 <script>
 (()=>{
-const $=s=>document.getElementById(s),panel=$('panel'),body=$('panelBody'),editing=new URLSearchParams(location.search).has('edit'),map=unmined.olMap
+const $=s=>document.getElementById(s),panel=$('panel'),body=$('panelBody'),map=unmined.olMap
+const requested=new URLSearchParams(location.search).has('edit')
+const repo='https://api.github.com/repos/nonchalantbenny/minecraft-map'
+let editing=false,session=0
+function logout(){
+if(sending)return
+if(dirty&&!confirm('Discard unpublished marker edits and sign out?'))return
+session++;credential='';editing=false;dirty=false;list=JSON.parse(base||'[]');filter='All';render();signin()
+}
+async function gh(path,token,method='GET',data){
+const r=await fetch('https://api.github.com'+path,{method,redirect:'error',cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
+if(!r.ok)throw Error(String(r.status))
+return r.json()
+}
+async function verify(token){
+if(!/^github_pat_[A-Za-z0-9_]+$/.test(token))throw Error('401')
+const user=await gh('/user',token)
+if(user.id!==139848118||user.login.toLowerCase()!=='nonchalantbenny')throw Error('owner')
+const rights=await gh('/repos/nonchalantbenny/minecraft-map',token)
+if(rights.owner.id!==user.id||!rights.permissions?.admin||!rights.permissions.push)throw Error('owner')
+}
+function signin(){
+open('LuckyView owner')
+if(window.top!==window.self||location.origin!=='https://nonchalantbenny.github.io'||location.pathname!=='/minecraft-map/'){
+line('Sign in on the standalone LuckyView site.')
+let a=line('Open dashboard ↗','a');a.target='_blank';a.rel='noopener noreferrer';a.href='https://nonchalantbenny.github.io/minecraft-map/?edit=1';return
+}
+line('Manage the map, news and cities. Use your fine-grained Map editor token for this repository. Never enter your GitHub password.')
+let field=line('','input');field.type='password';field.autocomplete='off';field.placeholder='GitHub token';field.setAttribute('aria-label','GitHub token')
+const msg=line('');msg.setAttribute('role','status')
+let sign=btn('Sign in',async()=>{
+let token=field.value.trim();field.value='';sign.disabled=true;msg.textContent='Checking owner account…'
+const id=++session
+try{
+await verify(token)
+if(id!==session||!panel.open||!sign.isConnected)return
+credential=token;editing=true;render();dashboard()
+}catch(e){msg.textContent=e.message==='owner'?'Only the LuckyView owner can sign in.':'Check your token and connection. Use a fine-grained token for minecraft-map with Contents read and write.';sign.disabled=false}
+},body,'publish')
+field.onkeydown=e=>{if(e.key==='Enter'&&!sign.disabled)sign.click()}
+line('Your token stays in this tab until sign-out or reload and is sent only to GitHub.','small')
+}
+function dashboard(){
+if(!editing)return signin()
+open('Owner dashboard')
+line('Signed in as @nonchalantbenny')
+btn('Map & markers',directory,body,'row')
+btn('News',()=>manage('news'),body,'row')
+btn('Cities',()=>manage('cities'),body,'row')
+btn('Sign out',logout)
+}
+function decodeContent(f){return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(f.content),c=>c.charCodeAt(0))))}
+function encodeContent(items){let s='';for(const b of new TextEncoder().encode(JSON.stringify(items,null,2)+'\n'))s+=String.fromCharCode(b);return btoa(s)}
+async function manage(kind){
+if(!editing)return signin()
+const news=kind==='news',label=news?'story':'city',path='/repos/nonchalantbenny/minecraft-map/contents/'+kind+'.json'
+open(news?'News':'Cities')
+btn('← Dashboard',dashboard)
+const status=line('Loading…')
+try{
+const file=await gh(path+'?ref=main',credential),items=decodeContent(file)
+if(!status.isConnected||!editing)return
+status.remove()
+btn(news?'＋ Add story':'＋ Add city',()=>form(-1),body,'publish')
+line('Choose an entry to edit or remove it. Published changes appear after GitHub Pages updates.','small')
+items.forEach((item,i)=>btn(item.title,()=>form(i),body,'row'))
+function form(i){
+if(!editing)return signin()
+let old=items[i]||{}
+open((i<0?'Add ':'Edit ')+label)
+function field(title,value,tag='input'){
+let l=line(title,'label'),f=document.createElement(tag);l.append(f);f.value=value||'';f.maxLength=tag==='input'?100:4000;return f
+}
+let title=field(news?'Headline':'City name',old.title),meta=field(news?'Date':'Owner and contributors',old.meta)
+if(news){meta.type='date';meta.value=old.meta||new Date().toISOString().slice(0,10)}
+let text=field(news?'Story':'City description',old.text,'textarea');text.rows=5
+let x,z
+if(!news){x=field('Map X (optional)',old.x??'');z=field('Map Z (optional)',old.z??'');line('City listings and map pins are managed separately.','small')}
+const msg=line('');msg.setAttribute('role','status')
+async function save(remove){
+if(sending||!editing)return
+let item={title:title.value.trim(),meta:meta.value.trim(),text:text.value.trim()}
+if(!remove&&(!item.title||!item.meta||!item.text)){msg.textContent='Complete the title, details and description.';return}
+if(!remove&&!news&&(x.value.trim()||z.value.trim())){
+if(![x,z].every(e=>e.value.trim()&&Number.isInteger(+e.value))||!inBounds(+x.value,+z.value)){msg.textContent='Enter both map coordinates within the world.';return}
+item.x=+x.value;item.z=+z.value
+}
+let next=items.slice()
+if(remove){if(!confirm('Remove “'+old.title+'” from the public '+kind+' page?'))return;next.splice(i,1)}
+else if(i<0)next.unshift(item);else next[i]=item
+if(news)next.sort((a,b)=>b.meta.localeCompare(a.meta))
+sending=true;msg.textContent='Saving…'
+try{
+await verify(credential)
+await gh(path,credential,'PUT',{branch:'main',sha:file.sha,message:'Update LuckyView '+kind,content:encodeContent(next)})
+if(!editing)return
+open('Saved to GitHub');line('The public page will update after deployment.');btn('Back to '+kind,()=>manage(kind));btn('Dashboard',dashboard)
+}catch(e){msg.textContent=['409','422'].includes(e.message)?'The page changed elsewhere. Copy your text and reopen this entry.':'Save failed. Check your connection and token permissions.'}
+finally{sending=false}
+}
+btn('Publish '+label,()=>save(false),body,'publish')
+btn('Cancel',()=>manage(kind))
+if(i>=0)btn('Remove',()=>save(true))
+}
+}catch{status.textContent='Unable to load entries. Try again or sign in again.'}
+}
+
 let list=[],layers=[],filter='All',dirty=false,ready=false
 const btn=(text,run,parent=body,cls='')=>{let b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=run;b.className=cls;parent.append(b);return b}
 const line=(t,tag='p')=>{let el=document.createElement(tag);el.textContent=t;body.append(el);return el}
 function open(title){body.replaceChildren();line(title,'h2');if(!panel.open)panel.showModal()}
 $('closeBox').onclick=()=>panel.close()
-const menu=btn(editing?'Manage':'Places',directory,$('find'));menu.id='places'
+const menu=btn(requested?'Owner':'Places',()=>requested?dashboard():directory,$('find'));menu.id='places'
 function adapt(){
 let seen=[]
 for(let o of layers){
@@ -192,7 +298,7 @@ el.title=item.name;el.setAttribute("aria-label",item.name);el.onclick=()=>detail
 let o=new ol.Overlay({element:el,positioning:'bottom-center',position:ol.proj.transform([item.x,item.z],unmined.dataProjection,unmined.viewProjection),stopEvent:true})
 map.addOverlay(o);layers.push(o)
 }
-requestAnimationFrame(adapt);menu.textContent=(editing?'Manage':'Places')+(dirty?' •':'')+(filter==='All'?'':' · '+filter)
+requestAnimationFrame(adapt);menu.textContent=(requested?(editing?'Dashboard':'Owner'):'Places')+(dirty?' •':'')+(filter==='All'?'':' · '+filter)
 }
 function detail(i){
 open(i.name);line(i.type+'   ·   X '+i.x+'   Z '+i.z);line(i.description)
@@ -202,7 +308,7 @@ if(editing)btn('Edit',()=>edit(i))
 }
 function directory(){
 open(editing?'Manage places':'Explore LuckyView')
-if(!ready){line('Unable to load places. Refresh to retry.');return}
+if(editing)btn('← Dashboard',dashboard);if(!ready){line('Unable to load places. Refresh to retry.');return}
 if(editing){
 btn('＋ Add place',()=>edit());btn('Update map',updateMap);btn('Publish changes',publish,body,'publish')
 line('Click the map first to fill in coordinates. Changes stay in this tab until you publish through GitHub.')
@@ -325,18 +431,16 @@ const c=bundle.config
 let outside=list.filter(i=>!inBounds(i.x,i.z,c))
 line((bundle.size/1e6).toFixed(1)+' MB · '+bundle.chunks.length+' parts · '+bundle.count+' tiles · '+list.length+' markers kept. The map will be public.')
 if(outside.length)line('Outside the new map bounds: '+outside.map(i=>i.name).join(', ')+'. These markers will remain saved.')
-let field
-if(!credential){field=line('','input');field.type='password';field.autocomplete='off';field.placeholder='Map editor GitHub token';field.setAttribute('aria-label','Map editor GitHub token')}
 status.textContent='Ready to replace the base map.'
 const send=btn('Publish map update',async()=>{
 if(sending)return
-if(field){if(!field.value.trim().startsWith('github_pat_')){status.textContent='Enter your fine-grained GitHub token.';return}credential=field.value.trim();field.value=''}
+if(!editing||!credential)return signin()
 sending=true;send.disabled=true;status.textContent='Uploading map to GitHub…'
 try{
-await uploadParts(bundle,status)
+await verify(credential);await uploadParts(bundle,status)
 open('Map saved');line('Marker data was untouched. Refresh the map after GitHub Pages finishes deploying in a minute or two.')
-btn('Done',()=>panel.close());btn('Disconnect',()=>{credential='';panel.close()})
-}catch(e){credential='';open('Check map update');line(e.message+'. Check the latest commit and your token before retrying. Marker data was untouched.')}
+btn('Done',()=>panel.close());btn('Sign out',logout)
+}catch(e){open('Check map update');line(e.message+'. Check the latest commit and your token before retrying. Marker data was untouched.')}
 finally{sending=false}
 },body,'publish')
 }catch(e){status.textContent=e.message;input.disabled=false;input.value=''}
@@ -348,20 +452,14 @@ open('Publish places')
 if(sending){line('Saving to GitHub…');return}
 if(window.top!==window.self||location.origin!=='https://nonchalantbenny.github.io'){let a=line('Open the standalone editor','a');a.href='https://nonchalantbenny.github.io/minecraft-map/?edit=1';a.target='_blank';a.rel='noopener';return}
 line('Publish all '+list.length+' places to the public map, including any edits and deletions.')
-let field
-if(!credential){
-let a=line('Create a fine-grained GitHub token ↗','a');a.href='https://github.com/settings/personal-access-tokens/new?name=LuckyView+markers&contents=write';a.target='_blank';a.rel='noopener noreferrer'
-line('Choose only nonchalantbenny/minecraft-map. Under Repository permissions, set Contents to Read and write. This grants write access to repository files. The editor keeps the token in memory until you reload or disconnect.')
-field=line('','input');field.type='password';field.autocomplete='off';field.placeholder='Fine-grained token';field.setAttribute('aria-label','GitHub token')
-}else btn('Disconnect',()=>{credential='';publish()})
 const status=line('');status.setAttribute('role','status')
 const submit=btn('Publish to map',async()=>{
 if(sending)return
-if(field){if(!field.value.trim().startsWith('github_pat_')){status.textContent='Enter a fine-grained GitHub token.';return}credential=field.value.trim();field.value=''}
+if(!editing||!credential)return signin()
 const snapshot=JSON.stringify(list)
 sending=true;submit.disabled=true;status.textContent='Checking for newer changes…'
 try{
-const latest=await current()
+await verify(credential);const latest=await current()
 if(JSON.stringify(latest.items)!==base)throw Error('409')
 status.textContent='Saving places…'
 let encoded=''
@@ -369,18 +467,18 @@ for(const b of new TextEncoder().encode(JSON.stringify(JSON.parse(snapshot),null
 const r=await fetch(endpoint,{method:'PUT',redirect:'error',headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify({branch:'main',message:'Update LuckyView places',content:btoa(encoded),sha:latest.sha})})
 if(!r.ok)throw Error(String(r.status))
 base=snapshot;dirty=JSON.stringify(list)!==snapshot;render()
-open('Saved to GitHub');line('GitHub Pages is updating. Refresh the public map in a minute or two.'+(dirty?' Newer edits are still drafts.':''));btn('Done',()=>panel.close());btn('Disconnect',()=>{credential='';panel.close()})
+open('Saved to GitHub');line('GitHub Pages is updating. Refresh the public map in a minute or two.'+(dirty?' Newer edits are still drafts.':''));btn('Done',()=>panel.close());btn('Sign out',logout)
 }catch(e){
-credential=''
 open('Could not publish')
 line(e.message==='409'?'The public list changed. Nothing was overwritten. Keep this tab open and reapply your edits in a fresh editor tab.':(['401','403','404'].includes(e.message)?'Check token expiration, repository access and Contents write permission.':'Check your connection and the public list before retrying.')+' Your draft is still here.')
 btn('Back to draft',directory)
 }finally{sending=false;submit.disabled=false}
 },body,'publish')
 }
-window.addEventListener('pagehide',()=>{credential='';body.replaceChildren();panel.close()})
+window.addEventListener('pagehide',()=>{session++;credential='';editing=false;body.replaceChildren();panel.close();render()})
 window.addEventListener('beforeunload',e=>{if(dirty||sending){e.preventDefault();e.returnValue=true}})
-;(editing?current().then(f=>f.items).catch(()=>fetch('places.json',{cache:'no-store'}).then(r=>r.json())):fetch('places.json',{cache:'no-store'}).then(r=>r.json())).then(items=>{if(!Array.isArray(items))throw Error();base=JSON.stringify(items);list=items;ready=true;render()}).catch(()=>menu.textContent='Places unavailable')
+if(requested)signin()
+;(requested?current().then(f=>f.items).catch(()=>fetch('places.json',{cache:'no-store'}).then(r=>r.json())):fetch('places.json',{cache:'no-store'}).then(r=>r.json())).then(items=>{if(!Array.isArray(items))throw Error();base=JSON.stringify(items);list=items;ready=true;render()}).catch(()=>menu.textContent='Places unavailable')
 
 })()
 </script>
