@@ -79,7 +79,7 @@ img.src=link
 body{background:#203941}form,#info{position:absolute;z-index:2;left:12px;background:#102830f5;color:white;box-shadow:0 3px 15px #0004;border-radius:13px;padding:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 44px)}form{top:12px}strong{padding:0 8px}span.lv{color:#92edc8}button,input{font:inherit;border:none;background:#284751;color:white;border-radius:7px;padding:9px;cursor:pointer}input{width:123px;background:white;color:#102830;cursor:text}button[type=submit]{background:#92edc8;color:#102830;font-weight:bold}#info{bottom:40px;font-size:14px}#info:empty{display:none}.ol-zoom{top:auto;bottom:55px;left:auto;right:12px}.ol-zoom button{width:36px;height:36px} @media(max-width:830px){.ol-mouse-position{display:none}form{font-size:14px}}
 </style>
 <form id="find"><strong>Lucky<span class="lv">View</span></strong><input id="q" aria-label="Minecraft X and Z" placeholder="X, Z" required><button type="submit">Go</button><button type="button" id="home">Overview</button><button type="button" id="grid">Grid</button></form>
-<div id="info" role="status">Select a block to drop a pin</div>
+<div id="info" role="status">Tap map to drop a pin</div>
 <script>
 const view=unmined.olMap.getView(),info=document.getElementById('info'),q=document.getElementById('q')
 function inBounds(x,z,c=UnminedMapProperties){return x>=c.minRegionX*512&&x<(c.maxRegionX+1)*512&&z>=c.minRegionZ*512&&z<(c.maxRegionZ+1)*512}
@@ -107,12 +107,12 @@ html,body{overflow:hidden}body{height:100dvh}
 #expand{top:8px;right:8px;height:50px}
 #find button{min-height:40px;font-size:15px}
 .ol-scale-bar,.ol-mouse-position{display:none!important}
-#info{bottom:46px;left:8px;padding:7px;font-size:12px}
+#info{bottom:46px;left:64px;max-width:calc(100% - 146px);padding:7px;font-size:12px}
 .ol-zoom{right:8px;bottom:42px}
 dialog{box-sizing:border-box;width:min(94vw,400px);max-height:90dvh;overflow:auto}
 }
-.compactPin{padding:0;width:26px;height:26px;min-height:26px;justify-content:center;font-size:0}
-.compactPin b{font-size:14px}
+#map .compactPin{padding:0;width:26px;height:26px;min-height:26px;justify-content:center;font-size:0}
+#map .compactPin b{font-size:14px}
 </style>
 <button id="expand" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg></button>
 <div id="stamp"></div>
@@ -136,9 +136,9 @@ let autoFit=!unmined.redDotMarker.getCoordinates()
 function overview(){
 autoFit=true
 const m=unmined.olMap,w=innerWidth,h=innerHeight,small=w<780
-m.updateSize()
+m.updateSize();view.setConstrainResolution(false)
 let bounds=ol.extent.boundingExtent([[-1060,-1510],[1460,80]].map(c=>ol.proj.transform(c,unmined.dataProjection,unmined.viewProjection)))
-view.fit(bounds,{size:m.getSize(),padding:[Math.min(h*.26,small?95:116),Math.min(w*.16,small?30:85),Math.min(h*.22,76),Math.min(w*.16,small?30:85)],maxZoom:view.getMaxZoom()})
+view.fit(bounds,{size:m.getSize(),padding:[Math.min(h*.26,small?95:116),Math.min(w*.16,small?25:85),Math.min(h*.22,76),Math.min(w*.16,small?25:85)],maxZoom:view.getMaxZoom()})
 }
 for(let evt of ['pointerdown','wheel','keydown'])document.getElementById('map').addEventListener(evt,()=>autoFit=false,{passive:true})
 window.addEventListener('resize',()=>{if(autoFit)overview()})
@@ -170,9 +170,15 @@ for(let o of layers){
 let el=o.getElement(),p=map.getPixelFromCoordinate(o.getPosition())
 if(!p)continue
 let [x,y]=p
-let hide=x<65||x>innerWidth-65||seen.some(([a,b])=>Math.abs(a-x)<130&&Math.abs(b-y)<32)
+el.classList.remove('compactPin')
+const half=el.offsetWidth/2+5
+let hide=x<half||x>innerWidth-half||layers.some(other=>{
+if(other===o)return false
+const pt=map.getPixelFromCoordinate(other.getPosition())
+return pt&&Math.abs(pt[0]-x)<half+16&&Math.abs(pt[1]-y)<35
+})||seen.some(([a,b,w])=>Math.abs(a-x)<half+w&&Math.abs(b-y)<35)
 el.classList.toggle('compactPin',hide)
-if(!hide)seen.push(p)
+if(!hide)seen.push([x,y,half])
 }
 }
 map.on('moveend',adapt);map.on('change:size',()=>requestAnimationFrame(adapt))
