@@ -5,5 +5,12 @@
     "x": 1404,
     "z": -618,
     "description": ""
+  },
+  {
+    "name": "CookieBurg",
+    "type": "City",
+    "x": -451,
+    "z": -290,
+    "description": "Mayor: PrinceWinston55"
   }
 ]
