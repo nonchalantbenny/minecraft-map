@@ -12,5 +12,12 @@
     "x": -451,
     "z": -290,
     "description": "Mayor: PrinceWinston55"
+  },
+  {
+    "name": "Asteroid City",
+    "type": "City",
+    "x": 957,
+    "z": -206,
+    "description": "Mayor:"
   }
 ]
