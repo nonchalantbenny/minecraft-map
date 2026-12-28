@@ -512,6 +512,7 @@ const projectPoint=p=>ol.proj.transform(p.slice(),unmined.dataProjection,unmined
 const drawBar=document.createElement('div')
 drawBar.id='borderBar';drawBar.hidden=true;document.body.append(drawBar)
 function borderShape(b,active=false){
+ if(b.grid===64)return gridShape(b,active)
  const pts=b.points.map(projectPoint),closed=b.closed&&pts.length>=3
  if(!pts.length)return
  const shape=closed?new ol.geom.Polygon([[...pts,pts[0]]]):pts.length>1?new ol.geom.LineString(pts):new ol.geom.Point(pts[0])
@@ -551,9 +552,9 @@ function borderList(){
  btn(editing?'← Dashboard':'← Places',editing?dashboard:directory)
  btn(boundaryLayer.getVisible()?'Hide borders':'Show borders',()=>{boundaryLayer.setVisible(!boundaryLayer.getVisible());borderList()})
  if(editing)btn('＋ Draw border',()=>startBorder(-1),body,'publish')
- if(!borders.length)line(editing?'Tap corners on the map to trace a city or draw an open boundary.':'No borders published yet.')
- borders.forEach((b,i)=>btn(b.name+' · '+(b.closed?'Area':'Line'),()=>{
- const extent=ol.extent.boundingExtent(b.points.map(projectPoint))
+ if(!borders.length)line(editing?'Each square covers 64 × 64 blocks. Tap to add or remove one. In Rectangle mode tap opposite corners. Start on a selected square to erase.':'No borders published yet.')
+ borders.forEach((b,i)=>btn(b.name+' · '+(b.grid?b.points.length+' squares':'Area'),()=>{
+ const extent=ol.extent.boundingExtent(b.points.flatMap(([x,z])=>[projectPoint([x,z]),projectPoint([x+64,z+64])]))
  boundaryLayer.setVisible(true);autoFit=false
  view.fit(extent,{padding:[70,42,70,42],maxZoom:view.getMaxZoom()})
  if(editing){startBorder(i);borderForm()}else panel.close()
@@ -564,29 +565,92 @@ async function manageBorders(){
  open('Borders');const msg=line('Loading borders…')
  try{await loadBorders(true);if(editing&&msg.isConnected&&panel.open)borderList()}catch(e){msg.textContent=e.message}
 }
+const sizeOfCell=projectPoint([64,0])[0]-projectPoint([0,0])[0]
+let historyCells=[],anchor=null,boxMode=false
+const mesh=document.createElement('canvas')
+mesh.style.cssText='position:absolute;inset:0;pointer-events:none'
+map.getViewport().insertBefore(mesh,map.getViewport().querySelector('.ol-overlaycontainer'))
+map.on('postrender',()=>{
+ mesh.hidden=!draft
+ if(!draft)return
+ const [w,h]=map.getSize(),s=sizeOfCell/view.getResolution()
+ mesh.width=w;mesh.height=h
+ const ctx=mesh.getContext('2d'),origin=map.getPixelFromCoordinate(projectPoint([0,0]))
+ if(!origin||s<6)return
+ ctx.translate(...origin);ctx.rotate(view.getRotation())
+ const r=Math.hypot(w,h),cx=Math.round((view.getCenter()[0]-projectPoint([0,0])[0])/sizeOfCell),cy=Math.round((projectPoint([0,0])[1]-view.getCenter()[1])/sizeOfCell)
+ ctx.beginPath()
+ for(let i=-Math.ceil(r/s);i<=Math.ceil(r/s);i++){
+ ctx.moveTo((cx+i)*s,cy*s-r);ctx.lineTo((cx+i)*s,cy*s+r)
+ ctx.moveTo(cx*s-r,(cy+i)*s);ctx.lineTo(cx*s+r,(cy+i)*s)
+ }
+ ctx.strokeStyle='#08131b66';ctx.lineWidth=2;ctx.stroke();ctx.strokeStyle='#ffffff99';ctx.lineWidth=.8;ctx.stroke()
+ if(anchor){ctx.fillStyle='#fff9';ctx.fillRect(anchor[0]*s/64,anchor[1]*s/64,s,s)}
+})
+function gridShape(b,active){
+ const s=64,keys=new Set(b.points.map(String)),rings=[],segments=[]
+ const has=(x,y)=>keys.has(x+','+y)
+ for(const [x,y] of b.points){
+ rings.push([[[x,y],[x+s,y],[x+s,y+s],[x,y+s],[x,y]].map(projectPoint)])
+ for(const [dx,dy] of [[0,-s],[0,s],[-s,0],[s,0]]){
+ if(has(x+dx,y+dy))continue
+ const a=dy?s:0,c=dx?s:0
+ if(has(x-a,y-c)&&!has(x-a+dx,y-c+dy))continue
+ let u=x,v=y
+ while(has(u,v)&&!has(u+dx,v+dy)){u+=a;v+=c}
+ const ex=Math.max(0,dx),ey=Math.max(0,dy)
+ segments.push([[x+ex,y+ey],[u+ex,v+ey]].map(projectPoint))
+ }
+ }
+ if(!rings.length)return
+ const color=palette[b.color]||palette.Gold
+ const shape=new ol.geom.MultiPolygon(rings),edge=new ol.geom.MultiLineString(segments),f=new ol.Feature(shape)
+ const styles=[new ol.style.Style({fill:new ol.style.Fill({color:color+(active?'80':'20')})})]
+ for(const width of [5,2.5])styles.push(new ol.style.Style({geometry:edge,stroke:new ol.style.Stroke({width,color:width===5?'#111111cc':color,lineDash:b.dashed?[10,7]:undefined,lineCap:'square'})}))
+ if(!active){
+ const center=ol.extent.getCenter(shape.getExtent())
+ styles.push(new ol.style.Style({geometry:new ol.geom.Point(center),text:new ol.style.Text({text:b.name,font:'bold 13px sans-serif',offsetY:22,fill:new ol.style.Fill({color}),stroke:new ol.style.Stroke({color:'#111922',width:4})})}))
+ }
+ f.setStyle(styles);boundarySource.addFeature(f)
+}
 function startBorder(index){
  if(!editing)return
- draft={index,name:'',closed:true,color:'Gold',dashed:true,...borders[index],points:borders[index]?.points.slice()||[]}
- autoFit=false;boundaryLayer.setVisible(true);toolsOpen(false);panel.close();showDrawing()
+ draft={index,name:'',closed:true,color:'Gold',dashed:false,grid:64,...borders[index],points:borders[index]?.points.slice()||[]}
+ historyCells=[];anchor=null;boxMode=false
+ autoFit=false;boundaryLayer.setVisible(true);toolsOpen(false);panel.close()
+ if(view.getResolution()>sizeOfCell/24)view.setResolution(sizeOfCell/32)
+ showDrawing()
 }
 function showDrawing(){
  drawBar.replaceChildren();drawBar.hidden=false;document.body.classList.add('tracing')
  const count=document.createElement('span');drawBar.append(count)
- count.textContent='Tap map to add corners · '+draft.points.length+(draft.points.length===1?' point':' points')
- btn('Undo',()=>{draft.points.pop();showDrawing()},drawBar).disabled=!draft.points.length
+ count.textContent=(boxMode?(anchor?'Tap opposite corner':'Tap first corner'):'Tap squares to toggle')+' · '+draft.points.length+' selected'
+ btn(boxMode?'Single':'Rectangle',()=>{boxMode=!boxMode;anchor=null;showDrawing()},drawBar)
+ btn('Undo',()=>{if(anchor)anchor=null;else draft.points=historyCells.pop();showDrawing()},drawBar).disabled=!anchor&&!historyCells.length
  btn('Cancel',()=>{endDrawing();borderList()},drawBar)
- btn('Next →',borderForm,drawBar,'next').disabled=draft.points.length<2
- paintBorders()
+ btn('Next →',borderForm,drawBar,'next').disabled=!draft.points.length||!!anchor
+ paintBorders();map.render()
 }
 function endDrawing(){
- draft=null;drawBar.hidden=true;document.body.classList.remove('tracing');paintBorders()
+ draft=null;anchor=null;historyCells=[];mesh.hidden=true;drawBar.hidden=true;document.body.classList.remove('tracing');paintBorders()
 }
 function borderTap(p){
  if(!editing||!draft)return
- if(!inBounds(...p)){drawBar.firstChild.textContent='Choose a point inside the map';return}
- if(!draft.points.some(t=>t[0]===p[0]&&t[1]===p[1]))draft.points.push(p)
- showDrawing()
+ if(!inBounds(...p)||view.getResolution()>sizeOfCell/6){drawBar.firstChild.textContent='Zoom in and select inside the map';return}
+ const [x,y]=p.map(v=>Math.floor(v/64)*64)
+ if(boxMode&&!anchor){anchor=[x,y];showDrawing();return}
+ const [a,c]=anchor||[x,y],cells=new Map(draft.points.map(t=>[String(t),t])),erase=cells.has(a+','+c)
+ for(let u=Math.min(a,x);u<=Math.max(a,x);u+=64)for(let v=Math.min(c,y);v<=Math.max(c,y);v+=64){
+ const key=u+','+v
+ if(erase)cells.delete(key);else cells.set(key,[u,v])
+ }
+ anchor=null
+ historyCells.push(draft.points);if(historyCells.length>60)historyCells.shift()
+ draft.points=[...cells.values()];showDrawing()
 }
+
+
+
 function borderForm(){
  if(!draft||!editing)return
  const d=draft
@@ -597,19 +661,17 @@ function borderForm(){
  for(const [title,val] of options)sel.add(new Option(title,String(val),false,val===d[key]))
  sel.onchange=()=>{d[key]=options[sel.selectedIndex][1];paintBorders()}
  }
- choice('Boundary','closed',[['Closed area · 3+ points',true],['Open line · 2+ points',false]])
  choice('Color','color',Object.keys(palette).map(k=>[k,k]))
  choice('Line style','dashed',[['Dashed',true],['Solid',false]])
- btn('Continue drawing',()=>panel.close())
- btn('Redraw',()=>{d.points=[];panel.close();showDrawing()})
+ btn('Edit squares',()=>panel.close())
+ btn('Clear squares',()=>{historyCells.push(d.points);d.points=[];panel.close();showDrawing()})
  const msg=line('');msg.setAttribute('role','status')
  btn('Publish border',()=>save(false),body,'publish')
  if(d.index>=0)btn('Delete border',()=>{open('Delete border?');line('Remove '+borders[d.index].name+' from the public map?');btn('Keep border',borderForm);btn('Confirm deletion',()=>{body.append(msg);save(true)})})
  btn('Cancel',()=>{endDrawing();borderList()})
  async function save(remove){
  if(!editing||!credential||sending||draft!==d)return
- if(!remove&&(!d.name.trim()||d.points.length<(d.closed?3:2))){msg.textContent='Enter a name and add at least '+(d.closed?3:2)+' points.';return}
- if(!remove&&d.closed&&!new ol.geom.Polygon([[...d.points,d.points[0]]]).getArea()){msg.textContent='Draw a boundary with an area.';return}
+ if(!remove&&(!d.name.trim()||!d.points.length)){msg.textContent='Enter a name and select at least one square.';return}
  const next=borders.slice(),{index,...item}=d;item.name=item.name.trim()
  if(remove)next.splice(index,1);else next[index<0?next.length:index]=item
  const id=session; sending=true;msg.textContent='Publishing…'
