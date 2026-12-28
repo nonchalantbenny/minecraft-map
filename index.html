@@ -294,7 +294,7 @@ const btn=(text,run,parent=body,cls='')=>{let b=document.createElement('button')
 const line=(t,tag='p')=>{let el=document.createElement(tag);el.textContent=t;body.append(el);return el}
 function open(title){body.replaceChildren();line(title,'h2');if(!panel.open)panel.showModal()}
 $('closeBox').onclick=()=>panel.close()
-const menu=btn(requested?'Owner':'Places',()=>requested?dashboard():directory,$('find'));menu.id='places'
+const menu=btn(requested?'Owner':'Places',()=>requested?dashboard():directory(),$('find'));menu.id='places'
 function adapt(){
 let seen=[]
 for(let o of layers){
