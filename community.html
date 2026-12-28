@@ -3,6 +3,31 @@
 <style>
 *{box-sizing:border-box}body{background:#111214;color:#faf9f4;font:16px/1.55 system-ui;margin:0}main{max-width:960px;margin:auto;padding:clamp(20px,6vw,65px) 6vw}header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:1px solid #434346;padding-bottom:24px}small{font-size:12px;letter-spacing:.16em;font-weight:800;color:#ffcf46}h1,h2{margin:0;line-height:1.18;overflow-wrap:anywhere}h1{font-size:clamp(32px,6vw,56px);letter-spacing:-.04em;margin-top:8px}h2{font-size:clamp(21px,3vw,28px);margin:8px 0}article{border-bottom:1px solid #343539;padding:26px 0}p{margin:10px 0;color:#d4d5d7;white-space:pre-wrap;overflow-wrap:anywhere}a{color:#ffcf46;font-weight:700;display:inline-block;padding:9px 0}header a{background:#ffcf46;color:#181818;text-decoration:none;padding:12px 19px;border-radius:8px}footer{margin:28px 0;display:flex;gap:24px;flex-wrap:wrap}footer a{font-size:14px;color:#ccc}article div{color:#ffcf46;font-size:14px;overflow-wrap:anywhere}a:hover{text-decoration:underline}
 </style>
+<style>
+.cities{background:#121416;color:#faf8f2;font-family:Arial,sans-serif}
+.cities main{max-width:1160px;padding:clamp(25px,5vw,68px) 5%}
+.cities header{border:0;padding:0 0 30px}
+.cities h1{font-size:clamp(36px,6vw,64px);letter-spacing:-.055em}
+.cities small,.cities a{color:#ffd166}
+.cities a{text-decoration:none}
+.cities header a{border:1px solid #72603a;padding:10px 17px;background:transparent}
+.cities article{display:grid;grid-template-columns:55% 1fr;padding:0;background:#202326;border:1px solid #36393c;border-radius:18px;overflow:hidden;margin-bottom:22px}
+.cities .detail{padding:clamp(22px,3vw,40px);align-self:center;min-width:0}
+.cities h2{font-size:clamp(30px,4vw,44px);letter-spacing:-.045em;margin:0 0 12px;color:white}
+.cities .detail div{color:#ddd;font-size:15px;line-height:1.65;white-space:pre-line}
+.cities .detail p{font-size:16px;color:#bbb}
+.cities .detail a{background:#ffd166;color:#191918;padding:12px 20px;border-radius:9px;margin-top:23px;text-align:center;font-size:16px}
+.cities a:hover{filter:brightness(1.13);text-decoration:underline}
+.cities .chart{position:relative;display:block;padding:0;min-height:320px;background:#233238;overflow:hidden}
+.chart canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.chart span{position:absolute;left:16px;bottom:16px;background:#111c;color:#fff;font:600 13px monospace;padding:9px 12px;border-radius:7px}
+.chart i{position:absolute;left:50%;top:50%;width:32px;height:32px;border-radius:50% 50% 0;background:#ffd166;transform:translate(-50%,-100%) rotate(45deg);border:3px solid #17181b;box-shadow:3px 3px 8px #1118}
+.chart i:after{content:'';position:absolute;inset:8px;background:#17181b;border-radius:50%}
+.cities footer{margin:0;border-top:1px solid #393b3c;padding-top:10px;justify-content:space-between;gap:4px 18px}
+.cities footer a{color:#cecece}
+.cities .solo{grid-column:1/-1}
+@media(max-width:730px){.cities article{grid-template-columns:1fr}.cities .chart{min-height:0;aspect-ratio:1.65}.cities .detail a{display:block;margin-top:17px}.cities header{gap:14px;padding-bottom:20px}.cities header a{font-size:14px;padding:8px 12px}.cities footer a{font-size:13px}}
+</style>
 <main><header><div><small>LUCKYVIEW  /  EST. 2018</small><h1></h1></div></header><section aria-live="polite">Loading…</section><footer></footer></main>
 <script>
 const kind=new URLSearchParams(location.search).get('page')==='cities'?'cities':'news',city=kind==='cities',area=document.querySelector('section'),root='https://sites.google.com/view/luckyviewreturns/'
@@ -10,19 +35,71 @@ function add(parent,tag,text,url){const e=document.createElement(tag);e.textCont
 document.querySelector('h1').textContent=city?'Cities':'Latest news'
 document.title='LuckyView · '+(city?'Cities':'News')
 add(document.querySelector('header'),'a',city?'Submit a city ↗':'Explore map ↗',city?'https://forms.gle/DQcVC2k9jjKdGMAU7':root+'map')
+var UnminedMapProperties={},UnminedRegions
+const packs=new Map()
+let ready
+function atlas(){
+ if(!ready)ready=new Promise((resolve,reject)=>{
+ const script=document.createElement('script')
+ script.src='tiles.js';script.onload=()=>resolve(tiles);script.onerror=reject;document.head.append(script)
+ })
+ return ready
+}
+async function drawCity(link,x,z){
+ const index=await atlas(),canvas=document.createElement('canvas')
+ canvas.width=640;canvas.height=400
+ const ctx=canvas.getContext('2d'),left=x-320,top=z-200
+ const wanted=new Map()
+ for(const [key,src] of Object.entries(index)){
+ const m=key.match(/^tiles\/zoom\.0\/.*\/tile\.(-?\d+)\.(-?\d+)\./)
+ if(!m)continue
+ const dx=m[1]*256-left,dy=m[2]*256-top
+ if(dx<=-256||dy<=-256||dx>=640||dy>=400)continue
+ wanted.set(key,{src,dx,dy})
+ }
+ if(!wanted.size)throw Error()
+ await Promise.all([...wanted.values()].map(async({src,dx,dy})=>{
+ let blob
+ if(src.startsWith('data:image/'))blob=await (await fetch(src)).blob()
+ else{
+ const [path,range]=src.split('#'),[start,len]=range.split(':').map(Number)
+ if(!packs.has(path))packs.set(path,fetch(path).then(r=>r.blob()))
+ blob=(await packs.get(path)).slice(start,start+len)
+ }
+ const bitmap=await createImageBitmap(blob);ctx.drawImage(bitmap,dx,dy);bitmap.close()
+ }))
+ link.prepend(canvas);add(link,'i','')
+}
+function listing(item,el){
+ const has=Number.isInteger(item.x)&&Number.isInteger(item.z),url='https://nonchalantbenny.github.io/minecraft-map/#rx='+item.x+'&rz='+item.z
+ if(has){
+ const chart=add(el,'a','',url);chart.className='chart';chart.setAttribute('aria-label','Open '+item.title+' on the map')
+ add(chart,'span','X '+item.x+'  ·  Z '+item.z)
+ drawCity(chart,item.x,item.z).catch(()=>{chart.remove();detail.classList.add('solo');add(detail,'div','X '+item.x+' · Z '+item.z)})
+ }
+ const detail=add(el,'div','');detail.className=has?'detail':'detail solo'
+ add(detail,'h2',item.title)
+ if(item.meta)add(detail,'div',item.meta.replace(' · ','\n'))
+ if(item.text&&item.text!=='Explore '+item.title+' on the LuckyView map.')add(detail,'p',item.text)
+ if(has)add(detail,'a','View on map ↗',url)
+}
+if(city){document.body.className='cities';document.querySelector('h1').textContent='City directory'}
+
 fetch(kind+'.json',{cache:'no-store'}).then(r=>r.json()).then(items=>{
 area.replaceChildren()
 if(!items.length)area.textContent='No entries published yet.'
 for(let item of items){
 let el=add(area,'article','')
-if(!city)add(el,'div',new Date(item.meta+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'long'}))
+if(city){listing(item,el);continue}
+add(el,'div',new Date(item.meta+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'long'}))
 add(el,'h2',item.title)
-if(city)add(el,'div',item.meta)
+
 add(el,'p',item.text)
-if(city&&Number.isInteger(item.x)&&Number.isInteger(item.z))add(el,'a','View on map ↗','./#rx='+item.x+'&rz='+item.z)
+
 }
 }).catch(()=>area.textContent='Unable to load entries. Refresh to try again.')
 const foot=document.querySelector('footer')
 add(foot,'a',city?'Original city gallery ↗':'News archive ↗',root+kind+'-archive')
 add(foot,'a','LuckyView home ↗',root+'home')
 </script></html>
+
