@@ -47,5 +47,12 @@
     "x": 124,
     "z": -608,
     "description": "Owner: Void20208453"
+  },
+  {
+    "name": "New Studiopolis",
+    "type": "City",
+    "x": 1220,
+    "z": -3055,
+    "description": "Mayor(s):"
   }
 ]
