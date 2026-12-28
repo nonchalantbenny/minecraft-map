@@ -34,7 +34,14 @@
         
     <script src="tiles.js"></script>
 
-<style>dialog{background:#171a1e!important;color:#f6f5ef!important;border:1px solid #41454a!important}dialog h2,dialog a{color:#ffd35b}dialog .publish{background:#ffd35b;color:#191815}dialog button{background:#313943}dialog #closeBox{color:white}dialog .row{padding:13px;margin:8px 0}dialog small{display:block;margin-top:12px;line-height:1.55;color:#c1c6ce}dialog input,dialog textarea,dialog select{color:#15171b;background:white}dialog input[type=file]{color:black}dialog::backdrop{background:#101419a3}</style></head>
+<style>dialog{background:#171a1e!important;color:#f6f5ef!important;border:1px solid #41454a!important}dialog h2,dialog a{color:#ffd35b}dialog .publish{background:#ffd35b;color:#191815}dialog button{background:#313943}dialog #closeBox{color:white}dialog .row{padding:13px;margin:8px 0}dialog small{display:block;margin-top:12px;line-height:1.55;color:#c1c6ce}dialog input,dialog textarea,dialog select{color:#15171b;background:white}dialog input[type=file]{color:black}dialog::backdrop{background:#101419a3}</style><style>
+.tracing #find,.tracing #info,.tracing .spot,.tracing #toolToggle{display:none!important}
+.tracing .ol-viewport{cursor:crosshair}
+#borderBar:not([hidden]){position:fixed;left:50%;transform:translateX(-50%);bottom:38px;z-index:1000;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:10px;width:max-content;max-width:94vw;border:1px solid #596469;border-radius:14px;background:#101d26f5;color:white;font:14px system-ui;box-shadow:0 3px 18px #0004}
+#borderBar button{font:600 14px system-ui;border:0;border-radius:8px;padding:11px;background:#35444d;color:white}
+#borderBar .next{background:#ffd166;color:#161719}#borderBar button:disabled{opacity:.5}
+@media(max-width:540px){#borderBar span{width:100%;text-align:center}}
+</style></head>
 
 <body>
     <div id="map"></div>
@@ -168,7 +175,6 @@ document.getElementById('home').onclick=overview
 document.getElementById('grid').onclick=()=>unmined.toggleGrid()
 function pin(c){unmined.placeRedDotMarker(c);info.textContent='X '+c[0]+'   ·   Z '+c[1];q.value=c.join(', ')}
 document.getElementById('find').onsubmit=e=>{e.preventDefault();let c=q.value.trim().split(/[, ]+/).map(Number);if(c.length!==2||!c.every(Number.isInteger)||!inBounds(...c)){info.textContent='Enter X, Z inside the map';return}autoFit=false;view.setZoom(view.getMaxZoom());unmined.center(c);pin(c)}
-unmined.olMap.on('singleclick',e=>pin(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor)))
 </script><style>
 #places{color:#9aefd1}dialog{border:0;border-radius:16px;color:#143139;background:#f8fbfa;padding:20px;width:min(370px,82vw);box-shadow:0 12px 60px #10283055;font:15px/1.45 system-ui}dialog::backdrop{background:#08233155}dialog h2{margin:0 30px 12px 0;font-size:21px}dialog p{white-space:pre-wrap;overflow-wrap:anywhere}dialog button,dialog a{margin:3px 2px}dialog input,dialog select,dialog textarea{box-sizing:border-box;width:100%;font:inherit;padding:9px;border-radius:7px;border:1px solid #b8ceca;margin:4px 0 10px;cursor:text}dialog button.active,.publish{background:#96e8c6;color:#103633}.spot{display:flex;gap:6px;align-items:center;box-shadow:0 2px 8px #0006;border:2px solid white;border-radius:20px;padding:5px 10px;font:bold 13px system-ui;white-space:nowrap}.spot b{color:#98f0d0}.spot.land b{color:#ffc768}.spot:hover{background:#102830}.row{display:block;width:100%;text-align:left;overflow-wrap:anywhere}#closeBox{float:right;background:transparent;color:#102830;padding:2px 8px;font-size:20px}#entries{max-height:40vh;overflow:auto}#find{max-width:min(570px,calc(100% - 44px))}
 </style>
@@ -222,6 +228,7 @@ if(!editing)return signin()
 open('Owner dashboard')
 line('Signed in as @nonchalantbenny')
 btn('Map & markers',directory,body,'row')
+btn('Borders',manageBorders,body,'row')
 btn('News',()=>manage('news'),body,'row')
 btn('Cities',()=>manage('cities'),body,'row')
 btn('Sign out',logout)
@@ -326,6 +333,7 @@ if(editing)btn('Edit',()=>edit(i))
 }
 function directory(){
 open(editing?'Manage places':'Explore LuckyView')
+btn('Borders',editing?manageBorders:borderList)
 if(editing)btn('← Dashboard',dashboard);if(!ready){line('Unable to load places. Refresh to retry.');return}
 if(editing){
 btn('＋ Add place',()=>edit());btn('Update map',updateMap);btn('Publish changes',publish,body,'publish')
@@ -493,8 +501,133 @@ btn('Back to draft',directory)
 }finally{sending=false;submit.disabled=false}
 },body,'publish')
 }
-window.addEventListener('pagehide',()=>{session++;credential='';editing=false;body.replaceChildren();panel.close();render()})
-window.addEventListener('beforeunload',e=>{if(dirty||sending){e.preventDefault();e.returnValue=true}})
+window.addEventListener('pagehide',()=>{endDrawing();session++;credential='';editing=false;body.replaceChildren();panel.close();render()})
+window.addEventListener('beforeunload',e=>{if(dirty||sending||draft){e.preventDefault();e.returnValue=true}})
+const borderPath='/repos/nonchalantbenny/minecraft-map/contents/borders.json'
+const boundarySource=new ol.source.Vector(),boundaryLayer=new ol.layer.Vector({source:boundarySource,zIndex:30})
+map.addLayer(boundaryLayer)
+let borders=[],borderSHA='',draft=null,borderVersion=0
+const palette={Gold:'#ffd15b',Mint:'#64efc3',Blue:'#69bcff',Red:'#ff655d',Violet:'#cd99ff',White:'#ffffff'}
+const projectPoint=p=>ol.proj.transform(p.slice(),unmined.dataProjection,unmined.viewProjection)
+const drawBar=document.createElement('div')
+drawBar.id='borderBar';drawBar.hidden=true;document.body.append(drawBar)
+function borderShape(b,active=false){
+ const pts=b.points.map(projectPoint),closed=b.closed&&pts.length>=3
+ if(!pts.length)return
+ const shape=closed?new ol.geom.Polygon([[...pts,pts[0]]]):pts.length>1?new ol.geom.LineString(pts):new ol.geom.Point(pts[0])
+ const color=palette[b.color]||palette.Gold,f=new ol.Feature(shape)
+ const styles=[5,2.5].map((width,i)=>new ol.style.Style({
+ stroke:new ol.style.Stroke({color:i?color:'#0c121ac9',width,lineDash:b.dashed?[10,7]:undefined}),
+ fill:closed&&i?new ol.style.Fill({color:color+'17'}):undefined,
+ text:i&&!active?new ol.style.Text({text:b.name,font:'bold 13px sans-serif',placement:closed?'point':'line',offsetY:closed?22:-11,fill:new ol.style.Fill({color}),stroke:new ol.style.Stroke({color:'#111922',width:4})}):undefined
+ }))
+ if(active)styles.push(new ol.style.Style({geometry:new ol.geom.MultiPoint(pts),image:new ol.style.Circle({radius:5,fill:new ol.style.Fill({color}),stroke:new ol.style.Stroke({color:'#121820',width:2})})}))
+ f.setStyle(styles);boundarySource.addFeature(f);return shape
+}
+function paintBorders(){
+ boundarySource.clear()
+ borders.forEach((b,i)=>{if(i!==draft?.index)borderShape(b)})
+ if(draft)borderShape(draft,true)
+}
+async function loadBorders(owner=false){
+ const v=++borderVersion
+ try{
+ let data,sha=''
+ if(owner){
+ const file=await gh(borderPath+'?ref=main',credential)
+ data=decodeContent(file);sha=file.sha
+ }else{
+ const res=await fetch('borders.json',{cache:'no-store'})
+ if(!res.ok)throw Error()
+ data=await res.json()
+ }
+ if(v!==borderVersion)return
+ if(!Array.isArray(data)||!data.every(b=>Array.isArray(b.points)&&b.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))))throw Error()
+ borders=data;borderSHA=sha;paintBorders()
+ }catch{if(owner)throw Error('Unable to load borders from GitHub. Please retry.')}
+}
+function borderList(){
+ open('Borders')
+ btn(editing?'← Dashboard':'← Places',editing?dashboard:directory)
+ btn(boundaryLayer.getVisible()?'Hide borders':'Show borders',()=>{boundaryLayer.setVisible(!boundaryLayer.getVisible());borderList()})
+ if(editing)btn('＋ Draw border',()=>startBorder(-1),body,'publish')
+ if(!borders.length)line(editing?'Tap corners on the map to trace a city or draw an open boundary.':'No borders published yet.')
+ borders.forEach((b,i)=>btn(b.name+' · '+(b.closed?'Area':'Line'),()=>{
+ const extent=ol.extent.boundingExtent(b.points.map(projectPoint))
+ boundaryLayer.setVisible(true);autoFit=false
+ view.fit(extent,{padding:[70,42,70,42],maxZoom:view.getMaxZoom()})
+ if(editing){startBorder(i);borderForm()}else panel.close()
+ },body,'row'))
+}
+async function manageBorders(){
+ if(!editing)return signin()
+ open('Borders');const msg=line('Loading borders…')
+ try{await loadBorders(true);if(editing&&msg.isConnected&&panel.open)borderList()}catch(e){msg.textContent=e.message}
+}
+function startBorder(index){
+ if(!editing)return
+ draft={index,name:'',closed:true,color:'Gold',dashed:true,...borders[index],points:borders[index]?.points.slice()||[]}
+ autoFit=false;boundaryLayer.setVisible(true);toolsOpen(false);panel.close();showDrawing()
+}
+function showDrawing(){
+ drawBar.replaceChildren();drawBar.hidden=false;document.body.classList.add('tracing')
+ const count=document.createElement('span');drawBar.append(count)
+ count.textContent='Tap map to add corners · '+draft.points.length+(draft.points.length===1?' point':' points')
+ btn('Undo',()=>{draft.points.pop();showDrawing()},drawBar).disabled=!draft.points.length
+ btn('Cancel',()=>{endDrawing();borderList()},drawBar)
+ btn('Next →',borderForm,drawBar,'next').disabled=draft.points.length<2
+ paintBorders()
+}
+function endDrawing(){
+ draft=null;drawBar.hidden=true;document.body.classList.remove('tracing');paintBorders()
+}
+function borderTap(p){
+ if(!editing||!draft)return
+ if(!inBounds(...p)){drawBar.firstChild.textContent='Choose a point inside the map';return}
+ if(!draft.points.some(t=>t[0]===p[0]&&t[1]===p[1]))draft.points.push(p)
+ showDrawing()
+}
+function borderForm(){
+ if(!draft||!editing)return
+ const d=draft
+ open(d.index<0?'New border':'Edit border')
+ const name=line('','input');name.placeholder='City or boundary name';name.maxLength=60;name.value=d.name;name.setAttribute('aria-label','Border name');name.oninput=()=>d.name=name.value
+ function choice(label,key,options){
+ const wrap=line(label,'label'),sel=document.createElement('select');wrap.append(sel)
+ for(const [title,val] of options)sel.add(new Option(title,String(val),false,val===d[key]))
+ sel.onchange=()=>{d[key]=options[sel.selectedIndex][1];paintBorders()}
+ }
+ choice('Boundary','closed',[['Closed area · 3+ points',true],['Open line · 2+ points',false]])
+ choice('Color','color',Object.keys(palette).map(k=>[k,k]))
+ choice('Line style','dashed',[['Dashed',true],['Solid',false]])
+ btn('Continue drawing',()=>panel.close())
+ btn('Redraw',()=>{d.points=[];panel.close();showDrawing()})
+ const msg=line('');msg.setAttribute('role','status')
+ btn('Publish border',()=>save(false),body,'publish')
+ if(d.index>=0)btn('Delete border',()=>{open('Delete border?');line('Remove '+borders[d.index].name+' from the public map?');btn('Keep border',borderForm);btn('Confirm deletion',()=>{body.append(msg);save(true)})})
+ btn('Cancel',()=>{endDrawing();borderList()})
+ async function save(remove){
+ if(!editing||!credential||sending||draft!==d)return
+ if(!remove&&(!d.name.trim()||d.points.length<(d.closed?3:2))){msg.textContent='Enter a name and add at least '+(d.closed?3:2)+' points.';return}
+ if(!remove&&d.closed&&!new ol.geom.Polygon([[...d.points,d.points[0]]]).getArea()){msg.textContent='Draw a boundary with an area.';return}
+ const next=borders.slice(),{index,...item}=d;item.name=item.name.trim()
+ if(remove)next.splice(index,1);else next[index<0?next.length:index]=item
+ const id=session; sending=true;msg.textContent='Publishing…'
+ const buttons=panel.querySelectorAll('button,input,select');buttons.forEach(b=>b.disabled=true)
+ const block=e=>e.preventDefault();panel.addEventListener('cancel',block)
+ try{
+ const result=await gh(borderPath,credential,'PUT',{branch:'main',sha:borderSHA,message:'Update LuckyView borders',content:encodeContent(next)})
+ if(id!==session)return
+ borders=next;borderSHA=result.content.sha;endDrawing();borderList();line('Saved. The public map updates after GitHub Pages deploys.')
+ }catch(e){msg.textContent=e.message==='409'?'Borders changed elsewhere. Cancel and reopen Borders to reload.':'Could not publish. Check your connection and token permissions.'}
+ finally{sending=false;buttons.forEach(b=>b.disabled=false);panel.removeEventListener('cancel',block)}
+ }
+}
+loadBorders()
+
+map.on('click',e=>{if(draft)borderTap(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor))})
+map.on('dblclick',e=>{if(draft){e.preventDefault();return false}})
+unmined.olMap.on('singleclick',e=>{if(!draft)pin(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor))})
 if(requested)signin()
 ;(requested?current().then(f=>f.items).catch(()=>fetch('places.json',{cache:'no-store'}).then(r=>r.json())):fetch('places.json',{cache:'no-store'}).then(r=>r.json())).then(items=>{if(!Array.isArray(items))throw Error();base=JSON.stringify(items);list=items;ready=true;render()}).catch(()=>menu.textContent='Places unavailable')
 
