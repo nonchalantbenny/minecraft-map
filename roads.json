@@ -100,5 +100,20 @@
     ],
     "classification": "interstate",
     "route": "1"
+  },
+  {
+    "name": "Interstate 2",
+    "points": [
+      [
+        1450,
+        1618
+      ],
+      [
+        989,
+        1616
+      ]
+    ],
+    "classification": "interstate",
+    "route": ""
   }
 ]
