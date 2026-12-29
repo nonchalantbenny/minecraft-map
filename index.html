@@ -89,23 +89,7 @@ body{background:#203941}form,#info{position:absolute;z-index:2;left:12px;backgro
 <div id="info" role="status">Tap map to drop a pin</div>
 <script>
 const view=unmined.olMap.getView(),info=document.getElementById('info'),q=document.getElementById('q')
-;(()=>{
- const map=unmined.olMap,viewport=map.getViewport(),mask=document.createElement('div')
- mask.style.cssText='position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;overflow:hidden;box-sizing:border-box;border:1px dashed #ff756999;background:repeating-linear-gradient(#09111bb0 0 2px,#09111b99 2px 4px);-webkit-backdrop-filter:blur(15px) saturate(.3);backdrop-filter:blur(15px) saturate(.3)'
- mask.innerHTML='<div style="position:absolute;top:34%;left:50%;transform:translate(-50%,-50%) rotate(-9deg);display:flex;align-items:center;gap:.35em;color:#ff6156;background:#190d10de;border:.12em solid;outline:.045em solid;outline-offset:.1em;padding:.14em .32em;font:bold 32px/1 Arial,sans-serif;letter-spacing:.065em"><svg width="1.1em" height="1.1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3L21 21M9 5Q17 3 22 12L19 16M16 18Q8 22 2 12L5 8"/><circle cx="12" cy="12" r="3"/></svg><span>REDACTED</span></div>'
- viewport.insertBefore(mask,viewport.querySelector('.ol-overlaycontainer'))
- const stamp=mask.firstChild,corners=[[2774,-545],[3906,-545],[2774,325]].map(p=>ol.proj.transform(p,unmined.dataProjection,unmined.viewProjection))
- map.on('postrender',()=>{
-  const [a,b,c]=corners.map(p=>map.getPixelFromCoordinate(p))
-  if(!a)return
-  const w=Math.hypot(b[0]-a[0],b[1]-a[1]),h=Math.hypot(c[0]-a[0],c[1]-a[1])
-  mask.style.width=w+'px';mask.style.height=h+'px'
-  mask.style.transform='translate('+a[0]+'px,'+a[1]+'px) rotate('+Math.atan2(b[1]-a[1],b[0]-a[0])+'rad)'
-  stamp.lastChild.hidden=w<155
-  stamp.style.fontSize=Math.min(w<155?22:46,w/(w<155?5:11),viewport.clientWidth/10)+'px'
- })
- map.render()
-})()
+
 
 function inBounds(x,z,c=UnminedMapProperties){return x>=c.minRegionX*512&&x<(c.maxRegionX+1)*512&&z>=c.minRegionZ*512&&z<(c.maxRegionZ+1)*512}
 </script>
