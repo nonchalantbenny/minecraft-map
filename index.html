@@ -232,6 +232,7 @@ open('Owner dashboard')
 line('Signed in as @nonchalantbenny')
 btn('Map & markers',directory,body,'row')
 btn('Borders',manageBorders,body,'row')
+btn('Road names',manageRoads,body,'row');labelOptions()
 btn('News',()=>manage('news'),body,'row')
 btn('Cities',()=>manage('cities'),body,'row')
 btn('Sign out',logout)
@@ -317,6 +318,7 @@ if(!hide)seen.push([x,y,half])
 }
 map.on('moveend',adapt);map.on('change:size',()=>requestAnimationFrame(adapt))
 function render(){
+refreshCities()
 layers.forEach(o=>map.removeOverlay(o));layers=[]
 if(pinsVisible)for(let item of list){
 if(filter!=='All'&&item.type!==filter)continue
@@ -336,7 +338,7 @@ if(editing)btn('Edit',()=>edit(i))
 }
 function directory(){
 open(editing?'Manage places':'Explore LuckyView')
-btn('Borders',editing?manageBorders:borderList)
+btn('Borders',editing?manageBorders:borderList);labelOptions()
 if(editing)btn('← Dashboard',dashboard);if(!ready){line('Unable to load places. Refresh to retry.');return}
 if(editing){
 btn('＋ Add place',()=>edit());btn('Update map',updateMap);btn('Publish changes',publish,body,'publish')
@@ -504,8 +506,8 @@ btn('Back to draft',directory)
 }finally{sending=false;submit.disabled=false}
 },body,'publish')
 }
-window.addEventListener('pagehide',()=>{endDrawing();session++;credential='';editing=false;body.replaceChildren();panel.close();render()})
-window.addEventListener('beforeunload',e=>{if(dirty||sending||draft){e.preventDefault();e.returnValue=true}})
+window.addEventListener('pagehide',()=>{stopRoad();endDrawing();session++;credential='';editing=false;body.replaceChildren();panel.close();render()})
+window.addEventListener('beforeunload',e=>{if(dirty||sending||draft||roadDraft){e.preventDefault();e.returnValue=true}})
 const borderPath='/repos/nonchalantbenny/minecraft-map/contents/borders.json'
 const boundarySource=new ol.source.Vector(),boundaryLayer=new ol.layer.Vector({source:boundarySource,zIndex:30})
 map.addLayer(boundaryLayer)
@@ -535,12 +537,13 @@ function borderShape(b,active=false){
  const styles=[5,2.5].map((width,i)=>new ol.style.Style({
  stroke:new ol.style.Stroke({color:i?color:'#0c121ac9',width,lineDash:b.dashed?[10,7]:undefined}),
  fill:closed&&i?new ol.style.Fill({color:color+'17'}):undefined,
- text:i&&!active?new ol.style.Text({text:b.name,font:'bold 13px sans-serif',placement:closed?'point':'line',offsetY:closed?22:-11,fill:new ol.style.Fill({color}),stroke:new ol.style.Stroke({color:'#111922',width:4})}):undefined
+
  }))
  if(active)styles.push(new ol.style.Style({geometry:new ol.geom.MultiPoint(pts),image:new ol.style.Circle({radius:5,fill:new ol.style.Fill({color}),stroke:new ol.style.Stroke({color:'#121820',width:2})})}))
  f.setStyle(styles);boundarySource.addFeature(f);return shape
 }
 function paintBorders(){
+ citySource.changed()
  boundarySource.clear()
  borders.forEach((b,i)=>{if(i!==draft?.index)borderShape(b)})
  if(draft)borderShape(draft,true)
@@ -559,7 +562,7 @@ async function loadBorders(owner=false){
  }
  if(v!==borderVersion)return
  if(!Array.isArray(data)||!data.every(b=>Array.isArray(b.points)&&b.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))))throw Error()
- borders=data;borderSHA=sha;paintBorders()
+ borders=data;borderSHA=sha;paintBorders();refreshCities()
  }catch{if(owner)throw Error('Unable to load borders from GitHub. Please retry.')}
 }
 function borderList(){
@@ -622,10 +625,7 @@ function gridShape(b,active){
  const shape=new ol.geom.MultiPolygon(rings),edge=new ol.geom.MultiLineString(segments),f=new ol.Feature(shape)
  const styles=[new ol.style.Style({fill:new ol.style.Fill({color:color+(active?'80':'20')})})]
  for(const width of [5,2.5])styles.push(new ol.style.Style({geometry:edge,stroke:new ol.style.Stroke({width,color:width===5?'#111111cc':color,lineDash:b.dashed?[10,7]:undefined,lineCap:'square'})}))
- if(!active){
- const center=ol.extent.getCenter(shape.getExtent())
- styles.push(new ol.style.Style({geometry:new ol.geom.Point(center),text:new ol.style.Text({text:b.name,font:'bold 13px sans-serif',offsetY:22,fill:new ol.style.Fill({color}),stroke:new ol.style.Stroke({color:'#111922',width:4})})}))
- }
+
  f.setStyle(styles);boundarySource.addFeature(f)
 }
 function startBorder(index){
@@ -695,16 +695,157 @@ function borderForm(){
  try{
  const result=await gh(borderPath,credential,'PUT',{branch:'main',sha:borderSHA,message:'Update LuckyView borders',content:encodeContent(next)})
  if(id!==session)return
- borders=next;borderSHA=result.content.sha;endDrawing();borderList();line('Saved. The public map updates after GitHub Pages deploys.')
+ borders=next;borderSHA=result.content.sha;endDrawing();refreshCities();borderList();line('Saved. The public map updates after GitHub Pages deploys.')
  }catch(e){msg.textContent=e.message==='409'?'Borders changed elsewhere. Cancel and reopen Borders to reload.':'Could not publish. Check your connection and token permissions.'}
  finally{sending=false;buttons.forEach(b=>b.disabled=false);panel.removeEventListener('cancel',block)}
  }
 }
+const roadPath=borderPath.replace('borders.json','roads.json')
+const citySource=new ol.source.Vector(),roadSource=new ol.source.Vector(),traceSource=new ol.source.Vector()
+const citiesLayer=new ol.layer.Vector({source:citySource,zIndex:42,declutter:true})
+const roadsLayer=new ol.layer.Vector({source:roadSource,zIndex:41,declutter:true})
+const traceLayer=new ol.layer.Vector({source:traceSource,zIndex:50})
+for(const layer of [citiesLayer,roadsLayer,traceLayer])map.addLayer(layer)
+let roads=[],roadDraft=null,roadFile='',roadRequest=0
+function labelOptions(){
+ for(const [name,layer] of [['City labels',citiesLayer],['Road names',roadsLayer]]){
+ const button=btn('',()=>{layer.setVisible(!layer.getVisible());update()})
+ function update(){button.textContent=name+(layer.getVisible()?' On':' Off');button.setAttribute('aria-pressed',String(layer.getVisible()))}
+ update()
+ }
+}
+function refreshCities(){
+ citySource.clear()
+ const names=new Set(),normalized=s=>s.trim().toLowerCase()
+ const pins=list.filter(t=>t.type==='City')
+ function put(name,point){
+ const key=normalized(name)
+ if(names.has(key)||!key||key==='unknown/undecided')return
+ names.add(key)
+ const f=new ol.Feature(new ol.geom.Point(projectPoint(point)))
+ f.setStyle((feature,res)=>{
+ const scale=sizeOfCell/res
+ if(scale<5||draft||roadDraft)return
+ const font=scale<14?12:scale<40?15:18
+ return new ol.style.Style({text:new ol.style.Text({text:name,font:'bold '+font+'px Arial,sans-serif',padding:[5,9,5,9],offsetY:pinsVisible?23:0,fill:new ol.style.Fill({color:'#fff9e4'}),stroke:new ol.style.Stroke({color:'#10202bed',width:4})})})
+ })
+ citySource.addFeature(f)
+ }
+ for(const b of borders){
+ if(!b.points.length)continue
+ const pin=pins.find(t=>normalized(t.name)===normalized(b.name)),half=(b.grid||0)/2
+ const [x,z]=ol.extent.getCenter(ol.extent.boundingExtent(b.points))
+ const dist=p=>(p[0]-x)**2+(p[1]-z)**2
+ const p=b.points.reduce((a,c)=>dist(a)<=dist(c)?a:c)
+ put(pin?.name||b.name,[p[0]+half,p[1]+half])
+ }
+ for(const t of pins)put(t.name,[t.x,t.z])
+}
+function paintRoads(){
+ roadSource.clear();traceSource.clear()
+ roads.forEach((road,i)=>{
+ if(roadDraft?.index===i)return
+ const f=new ol.Feature(new ol.geom.LineString(road.points.map(projectPoint)))
+ const styles=[false,true].map(close=>new ol.style.Style({text:new ol.style.Text({text:road.name,placement:'line',overflow:false,repeat:close?340:500,maxAngle:Math.PI/5,font:'600 '+(close?14:12)+'px Arial,sans-serif',fill:new ol.style.Fill({color:'#fff'}),stroke:new ol.style.Stroke({color:'#182431',width:3.5})})}))
+ f.setStyle((_,r)=>sizeOfCell/r<23?undefined:styles[Number(sizeOfCell/r>=55)])
+ roadSource.addFeature(f)
+ })
+ if(!roadDraft?.points.length)return
+ const p=roadDraft.points.map(projectPoint)
+ const f=new ol.Feature(new ol.geom.LineString(p))
+ f.setStyle([new ol.style.Style({stroke:new ol.style.Stroke({color:'#112536',width:6})}),new ol.style.Style({stroke:new ol.style.Stroke({color:'#ffcf53',width:3}),image:undefined}),new ol.style.Style({geometry:new ol.geom.MultiPoint(p),image:new ol.style.Circle({radius:5,fill:new ol.style.Fill({color:'#ffcf53'}),stroke:new ol.style.Stroke({color:'#14202c',width:2})})})])
+ traceSource.addFeature(f)
+}
+async function readRoads(owner=false){
+ const n=++roadRequest
+ let data,sha=''
+ if(owner){
+ const file=await gh(roadPath+'?ref=main',credential)
+ data=decodeContent(file);sha=file.sha
+ }else{
+ const r=await fetch('roads.json',{cache:'no-store'})
+ if(!r.ok)throw Error()
+ data=await r.json()
+ }
+ if(n!==roadRequest)return false
+ if(!Array.isArray(data)||!data.every(r=>typeof r.name==='string'&&Array.isArray(r.points)&&r.points.length>=2&&r.points.every(p=>p.length===2&&p.every(Number.isFinite))))throw Error()
+ roads=data;roadFile=sha;paintRoads();return true
+}
+async function manageRoads(){
+ if(!editing)return signin()
+ open('Road names');const status=line('Loading roads…')
+ try{if(await readRoads(true)&&editing&&status.isConnected&&panel.open)roadList()}
+ catch{status.textContent='Could not load roads. Reopen Road names to retry.'}
+}
+function roadList(){
+ open('Road names');btn('← Dashboard',dashboard)
+ btn('＋ Trace road',()=>startRoad(-1),body,'publish')
+ line('Zoom in, then tap along the road from one end to the other. Add points at bends. Names follow the road when there is room.','small')
+ roads.forEach((r,i)=>btn(r.name,()=>startRoad(i),body,'row'))
+}
+function startRoad(index){
+ if(!editing)return
+ const old=roads[index]
+ roadDraft={index,name:old?.name||'',points:old?.points.slice()||[]}
+ autoFit=false;toolsOpen(false);panel.close();roadsLayer.setVisible(true)
+ document.body.classList.add('tracing');citySource.changed()
+ if(old)view.fit(ol.extent.boundingExtent(old.points.map(projectPoint)),{padding:[70,40,115,40],maxZoom:view.getMaxZoom()})
+ roadBar()
+ if(old)roadForm()
+}
+function roadBar(){
+ drawBar.replaceChildren();drawBar.hidden=false
+ const count=document.createElement('span');drawBar.append(count)
+ count.textContent='Tap along road · '+roadDraft.points.length+' points'
+ btn('Undo',()=>{roadDraft.points.pop();roadBar()},drawBar).disabled=!roadDraft.points.length
+ btn('Cancel',finishRoad,drawBar)
+ btn('Next →',roadForm,drawBar,'next').disabled=roadDraft.points.length<2
+ paintRoads()
+}
+function roadTap(p){
+ if(!editing||!roadDraft||panel.open)return
+ if(!inBounds(...p)){drawBar.firstChild.textContent='Choose a point inside the map';return}
+ if(String(roadDraft.points.at(-1))!==String(p))roadDraft.points.push(p)
+ roadBar()
+}
+function stopRoad(){
+ roadDraft=null;drawBar.hidden=true;document.body.classList.remove('tracing');paintRoads();citySource.changed()
+}
+function finishRoad(){stopRoad();roadList()}
+function roadForm(){
+ const d=roadDraft
+ open(d.index<0?'Name road':'Edit road')
+ const name=line('','input');name.placeholder='Road name';name.maxLength=70;name.value=d.name;name.setAttribute('aria-label','Road name');name.oninput=()=>d.name=name.value
+ line('Road names appear at closer zoom levels. Longer names need a longer path.','small')
+ btn('Continue tracing',()=>panel.close())
+ btn('Retrace',()=>{d.points=[];panel.close();roadBar()})
+ const msg=line('');msg.setAttribute('role','status')
+ btn('Publish road',()=>save(false),body,'publish')
+ if(d.index>=0)btn('Delete road',()=>{open('Remove '+roads[d.index].name+'?');btn('Keep road',roadForm);btn('Confirm deletion',()=>{body.append(msg);save(true)})})
+ btn('Cancel',finishRoad)
+ async function save(remove){
+ if(!editing||!credential||sending||roadDraft!==d)return
+ if(!remove&&(!d.name.trim()||d.points.length<2)){msg.textContent='Enter a name and trace at least two points.';return}
+ const next=roads.slice(),item={name:d.name.trim(),points:d.points}
+ if(remove)next.splice(d.index,1);else next[d.index<0?next.length:d.index]=item
+ const id=session; sending=true;msg.textContent='Publishing…'
+ const buttons=panel.querySelectorAll('button,input');buttons.forEach(b=>b.disabled=true)
+ const block=e=>e.preventDefault();panel.addEventListener('cancel',block)
+ try{
+ const result=await gh(roadPath,credential,'PUT',{branch:'main',sha:roadFile,message:'Update LuckyView road names',content:encodeContent(next)})
+ if(id!==session)return
+ roads=next;roadFile=result.content.sha;finishRoad();line('Saved. The public map updates after GitHub Pages deploys.')
+ }catch(e){msg.textContent=e.message==='409'?'Roads changed elsewhere. Reopen Road names from the dashboard.':'Could not publish. Check your connection and token permissions.'}
+ finally{sending=false;buttons.forEach(b=>b.disabled=false);panel.removeEventListener('cancel',block)}
+ }
+}
+readRoads().catch(()=>{})
+
 loadBorders()
 
-map.on('click',e=>{if(draft)borderTap(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor))})
-map.on('dblclick',e=>{if(draft){e.preventDefault();return false}})
-unmined.olMap.on('singleclick',e=>{if(!draft)pin(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor))})
+map.on('click',e=>{if(roadDraft)return roadTap(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor));if(draft)borderTap(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor))})
+map.on('dblclick',e=>{if(draft||roadDraft){e.preventDefault();return false}})
+unmined.olMap.on('singleclick',e=>{if(!draft&&!roadDraft)pin(ol.proj.transform(e.coordinate,unmined.viewProjection,unmined.dataProjection).map(Math.floor))})
 if(requested)signin()
 ;(requested?current().then(f=>f.items).catch(()=>fetch('places.json',{cache:'no-store'}).then(r=>r.json())):fetch('places.json',{cache:'no-store'}).then(r=>r.json())).then(items=>{if(!Array.isArray(items))throw Error();base=JSON.stringify(items);list=items;ready=true;render()}).catch(()=>menu.textContent='Places unavailable')
 
