@@ -10,7 +10,9 @@
         1640,
         -859
       ]
-    ]
+    ],
+    "classification": "street",
+    "route": ""
   },
   {
     "name": "Liberty St",
@@ -23,7 +25,9 @@
         1653,
         -287
       ]
-    ]
+    ],
+    "classification": "street",
+    "route": ""
   },
   {
     "name": "West St",
@@ -48,7 +52,9 @@
         1131,
         1192
       ]
-    ]
+    ],
+    "classification": "street",
+    "route": ""
   },
   {
     "name": "Greenwich St",
@@ -61,7 +67,9 @@
         1667,
         -848
       ]
-    ]
+    ],
+    "classification": "street",
+    "route": ""
   },
   {
     "name": "LuckyView Memorial Hwy",
@@ -74,6 +82,8 @@
         -997,
         -418
       ]
-    ]
+    ],
+    "classification": "interstate",
+    "route": "1"
   }
 ]
