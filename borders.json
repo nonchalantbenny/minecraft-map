@@ -2785,9 +2785,9 @@
     ]
   },
   {
-    "name": "Unknown/Undecided",
+    "name": "Downtown Luckyview",
     "closed": true,
-    "color": "Red",
+    "color": "White",
     "dashed": false,
     "grid": 64,
     "points": [
