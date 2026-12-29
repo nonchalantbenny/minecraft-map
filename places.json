@@ -54,5 +54,12 @@
     "x": 1220,
     "z": -3055,
     "description": "Mayor(s):"
+  },
+  {
+    "name": "One WTC",
+    "type": "Landmark",
+    "x": 1156,
+    "z": -965,
+    "description": "Aside from WTC Complex"
   }
 ]
