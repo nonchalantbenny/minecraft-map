@@ -85,5 +85,20 @@
     ],
     "classification": "interstate",
     "route": "1"
+  },
+  {
+    "name": "Interstate 1",
+    "points": [
+      [
+        -800,
+        -1037
+      ],
+      [
+        -799,
+        1034
+      ]
+    ],
+    "classification": "interstate",
+    "route": "1"
   }
 ]
