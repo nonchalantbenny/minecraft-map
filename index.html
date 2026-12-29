@@ -705,11 +705,10 @@ const citySource=new ol.source.Vector(),roadSource=new ol.source.Vector(),traceS
 const citiesLayer=new ol.layer.Vector({source:citySource,zIndex:42,declutter:true})
 const roadsLayer=new ol.layer.Vector({source:roadSource,zIndex:41,declutter:true})
 const traceLayer=new ol.layer.Vector({source:traceSource,zIndex:50})
-const shieldSource=new ol.source.Vector(),shieldLayer=new ol.layer.Vector({source:shieldSource,zIndex:43,declutter:true})
-for(const layer of [citiesLayer,roadsLayer,shieldLayer,traceLayer])map.addLayer(layer)
+for(const layer of [citiesLayer,roadsLayer,traceLayer])map.addLayer(layer)
 let roads=[],roadDraft=null,roadFile='',roadRequest=0
 function labelOptions(){
- for(const [name,layer] of [['City labels',citiesLayer],['Road names',roadsLayer],['Route shields',shieldLayer]]){
+ for(const [name,layer] of [['City labels',citiesLayer],['Road names',roadsLayer]]){
  const button=btn('',()=>{layer.setVisible(!layer.getVisible());update()})
  function update(){button.textContent=name+(layer.getVisible()?' On':' Off');button.setAttribute('aria-pressed',String(layer.getVisible()))}
  update()
@@ -756,57 +755,32 @@ function routeNumber(r){
  const s=String(r.route||'').trim().toUpperCase()
  return /^[0-9]{1,3}[A-Z]?$/.test(s)?s:''
 }
-function shieldURL(k,n){
- const interstate=k==='interstate',state=k==='state'
- const path=interstate?'M4 6 Q13 10 25 3 Q37 10 46 6 L48 20 Q48 39 25 48 Q2 39 2 20Z':state?'M25 2 L48 25 25 48 2 25Z':'M4 6 Q13 9 25 3 Q37 9 46 6 L47 15 Q41 20 46 34 Q45 40 25 47 Q5 40 4 34 Q9 20 3 15Z'
- const svg='<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 50 50"><path d="'+path+'" stroke="#112035" stroke-linejoin="round" stroke-width="3"/><path d="'+path+'" fill="'+(interstate?'#164ca4':state?'#08654e':'#fffdf5')+'" stroke="white" stroke-width="1.6" stroke-linejoin="round"/>'+(interstate?'<path fill="#c62737" d="M5 7 Q14 11 25 4 Q36 11 45 7 L46.5 18 H3.5Z"/><path stroke="white" d="M4 18H46"/><text x="25" y="15" fill="white" font-family="Arial" font-size="6" font-weight="bold" text-anchor="middle">INTERSTATE</text>':'')+'<text x="25" y="'+(interstate?36:32)+'" font-family="Arial" font-weight="bold" text-anchor="middle" fill="'+(interstate||state?'white':'#142131')+'" font-size="'+(n.length>3?12:n.length===3?16:21)+'">'+n+'</text></svg>'
- return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)
-}
 function roadStyles(f,road){
- const k=roadClass(road),[,threshold,color]=roadClasses[k],number=routeNumber(road)||'LV'
- const line=f.getGeometry()
- const names=[false,true].map(close=>new ol.style.Style({text:new ol.style.Text({text:road.name,offsetY:threshold<=13?-30:0,placement:'line',overflow:false,repeat:close?390:510,maxAngle:Math.PI/5,font:'bold '+(close?14:12)+'px Arial,sans-serif',fill:new ol.style.Fill({color}),stroke:new ol.style.Stroke({color:'#182431',width:3.5})})}))
+ const k=roadClass(road),[,threshold,color]=roadClasses[k]
+ const names=[false,true].map(close=>new ol.style.Style({text:new ol.style.Text({text:road.name,placement:'line',overflow:false,repeat:close?390:510,maxAngle:Math.PI/5,font:'bold '+(close?14:12)+'px Arial,sans-serif',fill:new ol.style.Fill({color}),stroke:new ol.style.Stroke({color:'#182431',width:3.5})})}))
  f.setStyle((_,r)=>sizeOfCell/r<threshold?undefined:names[Number(sizeOfCell/r>=55)])
- if(threshold>13)return
- const shields=new ol.Feature(line)
- const icon=new ol.style.Icon({src:shieldURL(k,number),scale:.4})
- let previous=0,style
- shields.setStyle((_,r)=>{
- const px=line.getLength()/r
- if(px<45||sizeOfCell/r<4)return
- const count=Math.min(50,1+Math.floor(px/650))
- if(previous!==count){
- previous=count
- const points=Array.from({length:count},(_,i)=>line.getCoordinateAt((i+.5)/count))
- style=new ol.style.Style({geometry:new ol.geom.MultiPoint(points),image:icon,zIndex:10})
- }
- return style
- })
- shieldSource.addFeature(shields)
+
 }
 function roadFields(d){
  const wrap=line('Road classification','label'),select=document.createElement('select')
  wrap.append(select)
  for(const [key,[title]] of Object.entries(roadClasses))select.add(new Option(title,key,false,key===d.classification))
- const box=line('Route number','label'),input=document.createElement('input'),preview=document.createElement('img')
+ const box=line('Route number','label'),input=document.createElement('input')
  input.placeholder='Optional · 1, 42 or 7A';input.maxLength=4;input.value=d.route
- preview.width=52;preview.height=52;preview.style='display:block;margin:8px auto'
- box.append(input,preview)
+ box.append(input)
  const note=line('','small')
  function change(){
  d.classification=select.value;d.route=input.value.trim().toUpperCase()
  const [title,threshold]=roadClasses[d.classification]
  box.hidden=threshold>13;box.style.display=box.hidden?'none':'block'
- preview.src=shieldURL(d.classification,routeNumber(d)||'LV')
- preview.alt=title+' '+(routeNumber(d)||'LV')
- note.textContent=box.hidden?'Major road labels appear sooner than local street labels as you zoom in.':'Use up to three digits and an optional letter. Leave blank for an LV shield.'
+ note.textContent=box.hidden?'Major road labels appear sooner than local street labels as you zoom in.':'Use up to three digits and an optional letter.'
  }
  select.onchange=input.oninput=change;change()
 }
 
 
 function paintRoads(){
- shieldSource.clear()
+
  roadSource.clear();traceSource.clear()
  roads.forEach((road,i)=>{
  if(roadDraft?.index===i)return
