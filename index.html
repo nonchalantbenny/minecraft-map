@@ -85,7 +85,7 @@ img.src=link
 <style>
 body{background:#203941}form,#info{position:absolute;z-index:2;left:12px;background:#102830f5;color:white;box-shadow:0 3px 15px #0004;border-radius:13px;padding:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 44px)}form{top:12px}strong{padding:0 8px}span.lv{color:#92edc8}button,input{font:inherit;border:none;background:#284751;color:white;border-radius:7px;padding:9px;cursor:pointer}input{width:123px;background:white;color:#102830;cursor:text}button[type=submit]{background:#92edc8;color:#102830;font-weight:bold}#info{bottom:40px;font-size:14px}#info:empty{display:none}.ol-zoom{top:auto;bottom:55px;left:auto;right:12px}.ol-zoom button{width:36px;height:36px} @media(max-width:830px){.ol-mouse-position{display:none}form{font-size:14px}}
 </style>
-<form id="find"><strong>Lucky<span class="lv">View</span></strong><input id="q" aria-label="Minecraft X and Z" placeholder="X, Z" required><button type="submit">Go</button><button type="button" id="home">Overview</button><button type="button" id="grid">Grid</button></form>
+<form id="find"><strong>Lucky<span class="lv">View</span></strong><input id="q" aria-label="Minecraft X and Z" placeholder="X, Z coordinates" required><button type="submit">Go</button><button type="button" id="home">Fit map</button><button type="button" id="grid">Toggle grid</button></form>
 <div id="info" role="status">Tap map to drop a pin</div>
 <script>
 const view=unmined.olMap.getView(),info=document.getElementById('info'),q=document.getElementById('q')
@@ -127,8 +127,14 @@ dialog{box-sizing:border-box;width:min(94vw,400px);max-height:90dvh;overflow:aut
 <div id="stamp"></div>
 <script>
 const controls=document.getElementById('find'),toggle=document.createElement('button'),expand=document.getElementById('expand')
-toggle.id='toggle';toggle.type='button';toggle.textContent='☰ Tools';toggle.setAttribute('aria-expanded','false');controls.append(toggle)
-function toolsOpen(on){controls.classList.toggle('opened',on);toggle.setAttribute('aria-expanded',String(on));toggle.textContent=on?'× Close':'☰ Tools'}
+toggle.id='toggle';toggle.type='button';toggle.textContent='Map tools';toggle.setAttribute('aria-expanded','false');controls.append(toggle)
+function toolsOpen(on){controls.classList.toggle('opened',on);toggle.setAttribute('aria-expanded',String(on));toggle.textContent=on?'Close':'Map tools'}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape' && controls.classList.contains('opened')){toolsOpen(false);toggle.focus()}
+})
+document.addEventListener('pointerdown',e=>{
+ if(!controls.contains(e.target)&&controls.classList.contains('opened'))toolsOpen(false)
+})
 toggle.onclick=()=>toolsOpen(!controls.classList.contains('opened'))
 controls.addEventListener('submit',()=>{q.blur();toolsOpen(false)})
 controls.addEventListener('click',e=>{if(['home','places'].includes(e.target.id))toolsOpen(false)})
@@ -920,6 +926,63 @@ if(requested)signin()
 
 })()
 </script>
+<style>
+/* LuckyView map toolbar */
+#find,#expand,#info,#stamp,#map .ol-zoom,dialog#panel,#borderBar:not([hidden]){
+ background:#10252df7!important;color:#f3faf9!important;border:1px solid #ffffff24!important;
+ box-shadow:0 4px 18px #00151e38;box-sizing:border-box;font-family:system-ui,sans-serif
+}
+#find,#find.opened{
+ display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px;
+ width:min(348px,calc(100vw - 84px));max-width:none;padding:6px;border-radius:16px;
+ max-height:calc(100dvh - 24px);overflow:auto;font-size:14px
+}
+#find strong{display:flex;align-items:center;padding:0 6px;font-size:17px;letter-spacing:-.6px}
+#find #toggle,#find #places{display:flex;align-items:center;justify-content:center;gap:7px;order:0}
+#find #toggle{grid-area:1/2}#find #places{grid-area:1/3}
+#find #toggle:before{
+ content:'';width:17px;height:17px;background:currentColor;
+ mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5'/%3E%3C/svg%3E") center/contain no-repeat
+}
+#find:not(.opened)>:is(#q,button[type=submit],#home,#grid,.layerSwitch){display:none}
+#find.opened #q{grid-area:2/1/3/3;width:100%;min-width:0;font-size:16px;padding:10px 12px;background:#f1f7f6}
+#find button,#find .layerSwitch,dialog#panel button,#borderBar button{background:#263e48;color:#eff7fa;font:600 14px system-ui;border:0;border-radius:10px;padding:10px 12px;min-height:42px}
+#find #places,#find button[type=submit],dialog#panel :is(.publish,.active),#borderBar .next{background:#93edcc;color:#0b302c}
+#find #home{grid-column:1/2}#find #grid{grid-column:2/4}
+#find .layerSwitch{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding-inline:14px}
+#find .layerSwitch:after{content:'';width:34px;height:20px;border-radius:20px;background:radial-gradient(circle at 10px,#fff 6px,transparent 7px),#657980}
+#find .layerSwitch[aria-pressed=true]{background:#18453f;color:#abffdf}
+#find .layerSwitch[aria-pressed=true]:after{background:radial-gradient(circle at 24px,#103831 6px,transparent 7px),#93edcc}
+#find button:hover,dialog#panel button:hover,#expand:hover,#borderBar button:hover{filter:brightness(1.15)}
+button:focus-visible,input:focus-visible{outline:3px solid #ffd876;outline-offset:-3px}
+#expand{display:grid;place-items:center;width:54px;height:56px;border-radius:16px}
+#map .ol-zoom{border-radius:14px;padding:3px;overflow:hidden}
+#map .ol-zoom button{background:transparent;color:white;font:500 24px system-ui;margin:0}
+#map .ol-zoom button:hover{background:#ffffff18}
+#map .ol-zoom-in{border-bottom:1px solid #ffffff30}
+#map .mouseposition{background:#10252def;color:#fff;border-radius:10px;padding:7px 12px;font:13px system-ui}
+#info,#stamp{border-radius:12px;font-size:12px;padding:7px 11px}
+#stamp:empty{display:none}
+dialog#panel{border-radius:20px;padding:20px;max-height:90dvh;overflow:auto}
+dialog#panel h2,dialog#panel a{color:#93edcc}
+dialog#panel .row{margin:6px 0;padding:14px}
+dialog#panel #closeBox{font-size:20px;padding:0;width:42px}
+dialog#panel::backdrop{background:#06151c88;backdrop-filter:blur(3px)}
+@media(max-width:780px),(max-height:480px){
+ #find,#find.opened{width:min(340px,calc(100vw - 78px));grid-template-columns:minmax(0,1fr) auto auto}
+ #find:not(.opened)>strong{display:flex}
+ #find button{padding-inline:9px}
+ #info{left:8px;max-width:calc(100% - 80px)}
+ dialog#panel :is(input,textarea,select){font-size:16px}
+}
+@media(max-width:405px){
+ #find strong,#find:not(.opened)>strong{display:none}
+ #find #toggle{grid-area:1/1/2/3}
+ #find #grid{grid-column:2/4}
+ #find.opened #home{grid-column:1/3}
+ #find.opened #grid{grid-column:3}
+}
+</style>
 </body>
 
 </html>
