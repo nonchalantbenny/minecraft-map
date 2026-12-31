@@ -239,11 +239,17 @@ class Unmined {
             tileSize: worldTileSize / dpiScale
         });
 
+        // Extend the view only. The source must never request tiles beyond the export.
+        this.nativeMaxZoom = mapZoomLevels;
+        const finest = resolutions[mapZoomLevels];
+        const viewResolutions = resolutions.concat([finest / 2, finest / 4, finest / 8]);
+
         var unminedLayer =
             new ol.layer.Tile({
                 source: new ol.source.XYZ({
                     projection: this.viewProjection,
                     tileGrid: tileGrid,
+                    interpolate: false,
                     tilePixelRatio: dpiScale,
                     tileSize: worldTileSize / dpiScale,
 
@@ -294,8 +300,8 @@ class Unmined {
                 center: ol.proj.transform([this.#options.centerX, this.#options.centerZ], this.dataProjection, this.viewProjection),
                 extent: mapExtent,
                 projection: this.viewProjection,
-                resolutions: tileGrid.getResolutions(),
-                maxZoom: mapZoomLevels,
+                resolutions: viewResolutions,
+                maxZoom: viewResolutions.length - 1,
                 zoom: mapZoomLevels - this.#options.maxZoom,
                 constrainResolution: true,
                 showFullExtent: true,
