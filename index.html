@@ -35,6 +35,7 @@
     <script src="tiles.js"></script>
 
 <style>dialog{background:#171a1e!important;color:#f6f5ef!important;border:1px solid #41454a!important}dialog h2,dialog a{color:#ffd35b}dialog .publish{background:#ffd35b;color:#191815}dialog button{background:#313943}dialog #closeBox{color:white}dialog .row{padding:13px;margin:8px 0}dialog small{display:block;margin-top:12px;line-height:1.55;color:#c1c6ce}dialog input,dialog textarea,dialog select{color:#15171b;background:white}dialog input[type=file]{color:black}dialog::backdrop{background:#101419a3}</style><style>
+#map canvas.border-mesh[hidden],body:not(.tracing) #map canvas.border-mesh{display:none!important;pointer-events:none!important}
 .tracing #find,.tracing #info,.tracing .spot,.tracing #toolToggle{display:none!important}
 .tracing .ol-viewport{cursor:crosshair}
 #borderBar:not([hidden]){position:fixed;left:50%;transform:translateX(-50%);bottom:38px;z-index:1000;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:10px;width:max-content;max-width:94vw;border:1px solid #596469;border-radius:14px;background:#101d26f5;color:white;font:14px system-ui;box-shadow:0 3px 18px #0004}
@@ -576,6 +577,7 @@ async function manageBorders(){
 const sizeOfCell=projectPoint([64,0])[0]-projectPoint([0,0])[0]
 let historyCells=[],anchor=null,panMode=false
 const mesh=document.createElement('canvas')
+mesh.className='border-mesh';mesh.hidden=true
 mesh.style.cssText='position:absolute;inset:0;pointer-events:none'
 map.getViewport().insertBefore(mesh,map.getViewport().querySelector('.ol-overlaycontainer'))
 map.on('postrender',()=>{
