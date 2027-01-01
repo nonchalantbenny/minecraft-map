@@ -21,13 +21,6 @@
     "description": "Mayor(s):"
   },
   {
-    "name": "KorePort",
-    "type": "City",
-    "x": -49,
-    "z": -1447,
-    "description": "Mayor(s): CopCar911, SuperbabyJason"
-  },
-  {
     "name": "Downtown Town",
     "type": "City",
     "x": -1019,
@@ -82,5 +75,12 @@
     "x": -413,
     "z": -1437,
     "description": ""
+  },
+  {
+    "name": "Koreport",
+    "type": "City",
+    "x": 144,
+    "z": -1446,
+    "description": "Mayor(s): CopCar911, SuperbabyJason"
   }
 ]
