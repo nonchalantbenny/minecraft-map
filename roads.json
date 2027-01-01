@@ -115,5 +115,20 @@
     ],
     "classification": "interstate",
     "route": ""
+  },
+  {
+    "name": "Hamukli Highway",
+    "points": [
+      [
+        -414,
+        -783
+      ],
+      [
+        -414,
+        -1418
+      ]
+    ],
+    "classification": "highway",
+    "route": ""
   }
 ]
