@@ -75,5 +75,12 @@
     "x": 667,
     "z": -1908,
     "description": "🗽"
+  },
+  {
+    "name": "Downtown Koreport",
+    "type": "City",
+    "x": -413,
+    "z": -1437,
+    "description": ""
   }
 ]
